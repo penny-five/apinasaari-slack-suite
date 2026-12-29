@@ -9,6 +9,7 @@ import { MessageAnalysisStore } from "./store";
 
 const MAX_IMAGES_PER_MESSAGE = 3;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const AI_ANALYSIS_TIMEOUT_MS = 25_000;
 const SUPPORTED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
 interface MessageAnalysisHandlerDeps {
@@ -137,9 +138,9 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
     }
 
     return (
-      file.thumb_1024 ??
-      file.thumb_960 ??
       file.thumb_720 ??
+      file.thumb_960 ??
+      file.thumb_1024 ??
       file.url_private_download ??
       file.url_private ??
       null
@@ -173,10 +174,13 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
         return;
       }
 
-      const result = await this.analyzer.analyze(ctx.ai, {
-        ...(text !== undefined ? { text } : {}),
-        images,
-      });
+      const result = await this.runWithTimeout(
+        this.analyzer.analyze(ctx.ai, {
+          ...(text !== undefined ? { text } : {}),
+          images,
+        }),
+        AI_ANALYSIS_TIMEOUT_MS,
+      );
 
       const formatted = this.formatter.format({
         result,
@@ -198,6 +202,23 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
         "message_analysis.failed",
       );
       await this.safeReleaseAndNotify(ctx, store, channelId, messageTs, requestedByUserId);
+    }
+  }
+
+  private async runWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timerId = setTimeout(() => {
+        reject(new Error(`Message analysis timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+    });
+
+    try {
+      return await Promise.race([promise, timeoutPromise]);
+    } finally {
+      if (timerId !== undefined) {
+        clearTimeout(timerId);
+      }
     }
   }
 

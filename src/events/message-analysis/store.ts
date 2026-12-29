@@ -1,6 +1,9 @@
-import { eq } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 import type { Database } from "../../db/client";
+import { instantFromIso } from "../../lib/time";
 import { messageAnalysisProcessed } from "./schema";
+
+const STALE_PROCESSING_CLAIM_MS = 60_000;
 
 interface ClaimMessageAnalysisInput {
   readonly channelId: string;
@@ -23,6 +26,20 @@ export class MessageAnalysisStore {
 
   public async tryClaim(input: ClaimMessageAnalysisInput): Promise<boolean> {
     const messageKey = MessageAnalysisStore.buildMessageKey(input.channelId, input.messageTs);
+    const staleBeforeIso = instantFromIso(input.createdAt)
+      .subtract({ milliseconds: STALE_PROCESSING_CLAIM_MS })
+      .toString();
+
+    await this.db
+      .delete(messageAnalysisProcessed)
+      .where(
+        and(
+          eq(messageAnalysisProcessed.messageKey, messageKey),
+          eq(messageAnalysisProcessed.status, "processing"),
+          lt(messageAnalysisProcessed.createdAt, staleBeforeIso),
+        ),
+      );
+
     const inserted = await this.db
       .insert(messageAnalysisProcessed)
       .values({
