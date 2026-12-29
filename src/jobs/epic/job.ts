@@ -35,14 +35,9 @@ export class EpicJob extends BaseScheduledJob {
     const unseenOffers = activeOffers.filter((offer) => !seenKeys.has(offer.offerKey));
     const nowIso = ctx.now.toString();
 
-    if (ctx.seed || existingRows.length === 0) {
-      return this.seedOffers(
-        ctx,
-        activeOffers.length,
-        unseenOffers,
-        nowIso,
-        existingRows.length === 0 && !ctx.seed,
-      );
+    const isColdStart = !ctx.seed && !ctx.hasCompletedRun && existingRows.length === 0;
+    if (ctx.seed || isColdStart) {
+      return this.seedOffers(ctx, activeOffers.length, unseenOffers, nowIso, isColdStart);
     }
 
     if (unseenOffers.length === 0) {

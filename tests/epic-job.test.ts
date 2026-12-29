@@ -105,11 +105,13 @@ const createEpicHarness = (
     logger,
   });
 
+  let hasCompletedRun = false;
+
   return {
     db,
     posted,
-    run: (isoNow: string, seed = false) => {
-      return new EpicJob().run({
+    run: async (isoNow: string, seed = false) => {
+      const result = await new EpicJob().run({
         db,
         slack,
         config,
@@ -117,8 +119,11 @@ const createEpicHarness = (
         channelId: config.channels.epic,
         now: instantFromIso(isoNow),
         seed,
+        hasCompletedRun,
         fetchFn,
       });
+      hasCompletedRun = true;
+      return result;
     },
   };
 };
@@ -147,6 +152,13 @@ describe("EpicJob", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.offerId).toBe("offer-alien");
     expect(rows[0]?.announcedAt).toBeNull();
+
+    // Deleting the sole seen offer after a completed run should announce it, not re-seed
+    await harness.db.delete(epicSeenOffers);
+    const reannounced = await harness.run("2026-12-28T17:30:00Z");
+    expect(reannounced.itemsAnnounced).toBe(1);
+    expect(harness.posted).toHaveLength(1);
+    expect(harness.posted[0]?.text).toContain("Alien: Isolation");
   });
 
   it("announces weekly and mystery offers with improved Block Kit cards", async () => {

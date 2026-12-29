@@ -1,7 +1,5 @@
-import { and, desc, eq } from "drizzle-orm";
 import type { RuntimeConfig } from "../config/env";
 import type { Database } from "../db/client";
-import { type JobRunInsert, type JobRunRow, jobRuns } from "../db/schema";
 import { formatErrorMessage } from "../lib/error";
 import type { AppLogger } from "../lib/logger";
 import { elapsedMilliseconds, instantFromIso, nowInstant } from "../lib/time";
@@ -9,6 +7,7 @@ import { buildJobFailureBlocks, buildJobRecoveryBlocks } from "../slack/blocks";
 import type { SlackClient } from "../slack/client";
 import type { BaseScheduledJob } from "./base-job";
 import { PartialJobFailureError } from "./errors";
+import { JobRunStore } from "./run-store";
 import { ScheduleMatcher } from "./schedule";
 import type { JobMetrics } from "./types";
 
@@ -39,6 +38,7 @@ interface JobRunOutcome {
 
 export class JobRunner {
   private readonly db: Database;
+  private readonly runStore: JobRunStore;
   private readonly slack: SlackClient;
   private readonly config: RuntimeConfig;
   private readonly logger: AppLogger;
@@ -51,6 +51,7 @@ export class JobRunner {
       throw new Error("JobRunner requires a positive alertCooldownMs");
     }
     this.db = deps.db;
+    this.runStore = new JobRunStore(deps.db);
     this.slack = deps.slack;
     this.config = deps.config;
     this.logger = deps.logger;
@@ -65,7 +66,8 @@ export class JobRunner {
     const channelId = this.config.channels[job.channel];
 
     try {
-      const previousRun = await this.getLatestRun(job.id);
+      const previousRun = await this.runStore.getLatest(job.id);
+      const hasCompletedRun = await this.runStore.hasCompleted(job.id);
       const result = await job.run({
         db: this.db,
         slack: this.slack,
@@ -74,6 +76,7 @@ export class JobRunner {
         channelId,
         now: options.now,
         seed: options.seed,
+        hasCompletedRun,
         fetchFn: this.fetchFn,
       });
 
@@ -85,7 +88,7 @@ export class JobRunner {
         alertSent = await this.sendRecoveryAlert(job.id, finishedAt);
       }
 
-      await this.recordRun({
+      await this.runStore.record({
         jobId: job.id,
         status: "success",
         startedAt,
@@ -180,7 +183,7 @@ export class JobRunner {
 
     const alertSent = await this.maybeSendFailureAlert(jobId, errorMessage, now, finishedAt);
 
-    await this.recordRun({
+    await this.runStore.record({
       jobId,
       status: "error",
       startedAt,
@@ -201,37 +204,14 @@ export class JobRunner {
     };
   }
 
-  private async recordRun(entry: JobRunInsert): Promise<void> {
-    await this.db.insert(jobRuns).values(entry);
-  }
-
-  private async getLatestRun(jobId: string): Promise<JobRunRow | undefined> {
-    const [latest] = await this.db
-      .select()
-      .from(jobRuns)
-      .where(eq(jobRuns.jobId, jobId))
-      .orderBy(desc(jobRuns.startedAt), desc(jobRuns.id))
-      .limit(1);
-
-    return latest;
-  }
-
   private async shouldSendFailureAlert(jobId: string, now: Temporal.Instant): Promise<boolean> {
-    const lastRun = await this.getLatestRun(jobId);
+    const lastRun = await this.runStore.getLatest(jobId);
 
     if (!lastRun || lastRun.status === "success") {
       return true;
     }
 
-    const [lastAlertedFailure] = await this.db
-      .select()
-      .from(jobRuns)
-      .where(
-        and(eq(jobRuns.jobId, jobId), eq(jobRuns.status, "error"), eq(jobRuns.alertSent, true)),
-      )
-      .orderBy(desc(jobRuns.startedAt), desc(jobRuns.id))
-      .limit(1);
-
+    const lastAlertedFailure = await this.runStore.getLastAlertedFailure(jobId);
     if (!lastAlertedFailure) {
       return true;
     }

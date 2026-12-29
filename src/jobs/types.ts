@@ -13,6 +13,7 @@ export interface JobContext {
   readonly channelId: string;
   readonly now: Temporal.Instant;
   readonly seed: boolean;
+  readonly hasCompletedRun: boolean;
   readonly fetchFn: typeof fetch;
 }
 

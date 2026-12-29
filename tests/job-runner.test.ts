@@ -99,11 +99,13 @@ describe("JobRunner, D1 persistence, and alert throttling", () => {
     });
 
     let shouldFail = true;
+    const seenHasCompletedRun: boolean[] = [];
     const flakyJob = new StubJob({
       id: "flaky-test-job",
       channel: "gamepass",
       schedule: { kind: "hourly" },
-      executor: async () => {
+      executor: async (ctx) => {
+        seenHasCompletedRun.push(ctx.hasCompletedRun);
         if (shouldFail) {
           throw new Error("Upstream API returned 503");
         }
@@ -142,12 +144,20 @@ describe("JobRunner, D1 persistence, and alert throttling", () => {
     expect(postedBodies).toHaveLength(2);
     expect(postedBodies[1]?.text).toContain("Job recovered: flaky-test-job");
 
+    // Subsequent run after a successful run receives hasCompletedRun = true
+    const afterRecovery = await runner.run(flakyJob, {
+      now: instantFromIso("2026-12-29T13:00:00Z"),
+      seed: false,
+    });
+    expect(afterRecovery.status).toBe("success");
+    expect(seenHasCompletedRun).toEqual([false, false, false, true]);
+
     const rows = await db
       .select()
       .from(jobRuns)
       .where(eq(jobRuns.jobId, "flaky-test-job"))
       .orderBy(desc(jobRuns.id));
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
   });
 
   it("isolates errors so a failing job does not block other due jobs", async () => {
