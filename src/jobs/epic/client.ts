@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { normalizeImageUrl } from "../../lib/text";
 import { instantFromIso } from "../../lib/time";
+import { EpicCatalogEnricher, epicCatalogNsSchema, epicTotalPriceSchema } from "./enricher";
 
 const EPIC_FREE_GAMES_ENDPOINT =
   "https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions";
 const EPIC_FALLBACK_FREE_GAMES_URL = "https://store.epicgames.com/free-games";
-const IGNORED_SELLERS = new Set(["epic dev test account"]);
 const PREFERRED_IMAGE_TYPES = [
   "OfferImageTall",
   "Thumbnail",
@@ -34,15 +34,7 @@ const epicElementSchema = z.object({
     .default([]),
   price: z
     .object({
-      totalPrice: z.object({
-        discountPrice: z.number(),
-        originalPrice: z.number(),
-        fmtPrice: z
-          .object({
-            originalPrice: z.string().nullish(),
-          })
-          .nullish(),
-      }),
+      totalPrice: epicTotalPriceSchema,
     })
     .nullish(),
   promotions: z
@@ -66,17 +58,7 @@ const epicElementSchema = z.object({
         .default([]),
     })
     .nullish(),
-  catalogNs: z
-    .object({
-      mappings: z
-        .array(
-          z.object({
-            pageSlug: z.string().nullish(),
-          }),
-        )
-        .nullish(),
-    })
-    .nullish(),
+  catalogNs: epicCatalogNsSchema,
   offerMappings: z
     .array(
       z.object({
@@ -118,9 +100,11 @@ interface ActivePromoWindow {
 
 export class EpicStoreClient {
   private readonly fetchFn: typeof fetch;
+  private readonly enricher: EpicCatalogEnricher;
 
   public constructor(fetchFn: typeof fetch) {
     this.fetchFn = fetchFn;
+    this.enricher = new EpicCatalogEnricher(fetchFn);
   }
 
   public async fetchActiveFreeOffers(
@@ -149,20 +133,44 @@ export class EpicStoreClient {
     const seenKeys = new Set<string>();
 
     for (const element of parsed.data.Catalog.searchStore.elements) {
-      const offer = EpicStoreClient.mapToFreeOffer(element, now);
-      if (offer && !seenKeys.has(offer.offerKey)) {
-        seenKeys.add(offer.offerKey);
-        offers.push(offer);
+      const mapped = EpicStoreClient.mapToFreeOffer(element, now);
+      if (!mapped || seenKeys.has(mapped.offer.offerKey)) {
+        continue;
       }
+
+      seenKeys.add(mapped.offer.offerKey);
+      offers.push(await this.maybeEnrichOffer(mapped.offer, mapped.slug, region));
     }
 
     return offers;
   }
 
+  private async maybeEnrichOffer(
+    offer: EpicFreeOffer,
+    slug: string | undefined,
+    region: string,
+  ): Promise<EpicFreeOffer> {
+    if (offer.originalPriceLabel && offer.description && offer.seller) {
+      return offer;
+    }
+
+    const enriched = await this.enricher.lookup({ title: offer.title, slug, region });
+    if (!enriched) {
+      return offer;
+    }
+
+    return {
+      ...offer,
+      seller: offer.seller ?? enriched.seller,
+      description: offer.description ?? enriched.description,
+      originalPriceLabel: offer.originalPriceLabel ?? enriched.originalPriceLabel,
+    };
+  }
+
   private static mapToFreeOffer(
     element: EpicCatalogElement,
     now: Temporal.Instant,
-  ): EpicFreeOffer | undefined {
+  ): { readonly offer: EpicFreeOffer; readonly slug: string | undefined } | undefined {
     if (element.price?.totalPrice.discountPrice !== 0) {
       return undefined;
     }
@@ -173,17 +181,26 @@ export class EpicStoreClient {
     }
 
     const title = element.title.trim();
+    const slug = EpicStoreClient.resolveSlug(element);
+    let storeUrl = EPIC_FALLBACK_FREE_GAMES_URL;
+    if (slug) {
+      storeUrl = `https://store.epicgames.com/p/${slug}`;
+    }
+
     return {
-      offerKey: `${element.id}:${promo.startDate}`,
-      offerId: element.id,
-      title,
-      seller: EpicStoreClient.resolveSeller(element.seller?.name),
-      description: EpicStoreClient.resolveDescription(element.description, title),
-      originalPriceLabel: EpicStoreClient.resolveOriginalPrice(element),
-      imageUrl: EpicStoreClient.pickCoverImage(element.keyImages),
-      storeUrl: EpicStoreClient.resolveStoreUrl(element),
-      promoStart: promo.startDate,
-      promoEnd: promo.endDate,
+      slug,
+      offer: {
+        offerKey: `${element.id}:${promo.startDate}`,
+        offerId: element.id,
+        title,
+        seller: EpicCatalogEnricher.resolveSeller(element.seller?.name),
+        description: EpicCatalogEnricher.resolveDescription(element.description, title),
+        originalPriceLabel: EpicCatalogEnricher.formatOriginalPrice(element.price?.totalPrice),
+        imageUrl: EpicStoreClient.pickCoverImage(element.keyImages),
+        storeUrl,
+        promoStart: promo.startDate,
+        promoEnd: promo.endDate,
+      },
     };
   }
 
@@ -224,7 +241,7 @@ export class EpicStoreClient {
     return trimmed;
   }
 
-  private static resolveStoreUrl(element: EpicCatalogElement): string {
+  private static resolveSlug(element: EpicCatalogElement): string | undefined {
     const candidates = [
       element.catalogNs?.mappings?.[0]?.pageSlug,
       element.offerMappings?.[0]?.pageSlug,
@@ -235,11 +252,11 @@ export class EpicStoreClient {
     for (const candidate of candidates) {
       const slug = EpicStoreClient.cleanSlug(candidate);
       if (slug) {
-        return `https://store.epicgames.com/p/${slug}`;
+        return slug;
       }
     }
 
-    return EPIC_FALLBACK_FREE_GAMES_URL;
+    return undefined;
   }
 
   private static pickCoverImage(keyImages: EpicCatalogElement["keyImages"]): string | undefined {
@@ -253,38 +270,5 @@ export class EpicStoreClient {
 
     const fallback = keyImages.find((image) => image.type !== "VaultClosed");
     return normalizeImageUrl(fallback?.url);
-  }
-
-  private static resolveSeller(rawSeller: string | null | undefined): string | undefined {
-    const trimmed = rawSeller?.trim();
-    if (!trimmed || IGNORED_SELLERS.has(trimmed.toLowerCase())) {
-      return undefined;
-    }
-    return trimmed;
-  }
-
-  private static resolveDescription(
-    rawDescription: string | null | undefined,
-    title: string,
-  ): string | undefined {
-    const trimmed = rawDescription?.trim();
-    if (!trimmed || trimmed.toLowerCase() === title.trim().toLowerCase()) {
-      return undefined;
-    }
-    return trimmed;
-  }
-
-  private static resolveOriginalPrice(element: EpicCatalogElement): string | undefined {
-    const totalPrice = element.price?.totalPrice;
-    if (!totalPrice || totalPrice.originalPrice <= 0) {
-      return undefined;
-    }
-
-    const formatted = totalPrice.fmtPrice?.originalPrice?.trim();
-    if (!formatted || formatted === "0") {
-      return undefined;
-    }
-
-    return formatted;
   }
 }
