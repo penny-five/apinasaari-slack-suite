@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const HAIKU_MODEL = "@cf/google/gemma-4-26b-a4b-it" as const satisfies keyof AiModels;
 const MAX_SUBJECT_LENGTH = 200;
-const MAX_COMPLETION_TOKENS = 1024;
+const MAX_COMPLETION_TOKENS = 128;
 const HAIKU_TEMPERATURE = 0.7;
 
 const SYSTEM_PROMPT = [
@@ -20,6 +20,7 @@ const chatCompletionResponseSchema = z.object({
   choices: z
     .array(
       z.object({
+        finish_reason: z.string().nullable().optional(),
         message: z.object({
           content: z.string().nullable(),
         }),
@@ -50,14 +51,18 @@ export class HaikuGenerator {
       max_completion_tokens: MAX_COMPLETION_TOKENS,
       temperature: HAIKU_TEMPERATURE,
       chat_template_kwargs: {
-        enable_thinking: true,
+        enable_thinking: false,
       },
     });
 
     const parsed = chatCompletionResponseSchema.parse(result);
-    const rawContent = parsed.choices[0]?.message.content;
+    const firstChoice = parsed.choices[0];
+    const rawContent = firstChoice?.message.content;
     if (!rawContent) {
-      throw new Error("Workers AI returned an empty haiku response");
+      const finishReason = firstChoice?.finish_reason ?? "unknown";
+      throw new Error(
+        `Workers AI returned an empty haiku response (finish_reason: ${finishReason})`,
+      );
     }
 
     return this.sanitizeHaiku(rawContent);

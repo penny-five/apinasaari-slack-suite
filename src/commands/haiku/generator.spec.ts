@@ -37,9 +37,9 @@ describe("HaikuGenerator", () => {
     expect(run).toHaveBeenCalledWith(
       "@cf/google/gemma-4-26b-a4b-it",
       expect.objectContaining({
-        max_completion_tokens: 1024,
+        max_completion_tokens: 128,
         temperature: 0.7,
-        chat_template_kwargs: { enable_thinking: true },
+        chat_template_kwargs: { enable_thinking: false },
         messages: [
           expect.objectContaining({ role: "system" }),
           { role: "user", content: "<aihe>aamukahvi syksyllä</aihe>" },
@@ -58,12 +58,12 @@ describe("HaikuGenerator", () => {
 
   it("throws when Workers AI returns null or blank content", async () => {
     const { ai } = createMockAi({
-      choices: [{ message: { content: null } }],
+      choices: [{ finish_reason: "length", message: { content: null } }],
     });
     const generator = new HaikuGenerator();
 
     await expect(generator.generate(ai, "sauna")).rejects.toThrow(
-      "Workers AI returned an empty haiku response",
+      "Workers AI returned an empty haiku response (finish_reason: length)",
     );
   });
 
