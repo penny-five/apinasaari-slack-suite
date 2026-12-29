@@ -73,17 +73,20 @@ const getOpaqueBounds = (frame: Frame): OpaqueBox => {
 };
 
 describe("EmojiResolver", () => {
-  it("normalizes emoji names with or without colons and rejects invalid inputs", () => {
+  it("normalizes emoji names with or without colons, supports Finnish letters, and rejects invalid inputs", () => {
     expect(EmojiResolver.parseEmojiName(":VarhaSormi:")).toBe("varhasormi");
     expect(EmojiResolver.parseEmojiName("party_parrot-1")).toBe("party_parrot-1");
+    expect(EmojiResolver.parseEmojiName(":setä_arkadia:")).toBe("setä_arkadia");
+    expect(EmojiResolver.parseEmojiName(`:seta\u0308_arkadia:`)).toBe("setä_arkadia");
     expect(() => EmojiResolver.parseEmojiName("::")).toThrow(PomputinUserError);
     expect(() => EmojiResolver.parseEmojiName("two words")).toThrow(PomputinUserError);
     expect(() => EmojiResolver.parseEmojiName("🖕")).toThrow(PomputinUserError);
   });
 
-  it("resolves alias chains and rejects missing emojis, cycles, and disallowed URLs", () => {
+  it("resolves alias chains, Unicode emoji names, and rejects missing emojis, cycles, and disallowed URLs", () => {
     const emojiMap = {
       varhasormi: "https://emoji.slack-edge.com/T123/varhasormi/abc.gif",
+      setä_arkadia: "https://emoji.slack-edge.com/T123/set%C3%A4_arkadia/abc.png",
       sormi: "alias:varhasormi",
       sormi2: "alias:sormi",
       loop_a: "alias:loop_b",
@@ -94,6 +97,11 @@ describe("EmojiResolver", () => {
     expect(EmojiResolver.resolveUrl("sormi2", emojiMap)).toEqual({
       resolvedName: "varhasormi",
       url: "https://emoji.slack-edge.com/T123/varhasormi/abc.gif",
+    });
+
+    expect(EmojiResolver.resolveUrl("setä_arkadia", emojiMap)).toEqual({
+      resolvedName: "setä_arkadia",
+      url: "https://emoji.slack-edge.com/T123/set%C3%A4_arkadia/abc.png",
     });
 
     expect(() => EmojiResolver.resolveUrl("missing", emojiMap)).toThrow(PomputinUserError);
@@ -209,6 +217,39 @@ describe("BounceGenerator", () => {
       // Exact mirror symmetry: frame 9 == frame 7 and frame 15 == frame 1
       expect(frame9.image.bitmap).toEqual(frame7.image.bitmap);
       expect(frame15.image.bitmap).toEqual(frame1.image.bitmap);
+    }
+  });
+
+  it("keeps full-bleed square, wide, and tall emojis strictly inside full 128x128 frames", async () => {
+    const generator = new BounceGenerator();
+    const shapes = [
+      [128, 128],
+      [128, 36],
+      [36, 128],
+    ] as const;
+
+    for (const [width, height] of shapes) {
+      const data = new Uint8Array(width * height * 4);
+      data.fill(255);
+      const gifBytes = generator.generate({ width, height, data });
+      const decoded = await Animation.decode(gifBytes);
+
+      expect(decoded.width).toBe(128);
+      expect(decoded.height).toBe(128);
+      expect(decoded.length).toBe(16);
+
+      for (const frame of decoded.frames) {
+        expect(frame.xOffset).toBe(0);
+        expect(frame.yOffset).toBe(0);
+        expect(frame.width).toBe(128);
+        expect(frame.height).toBe(128);
+
+        const box = getOpaqueBounds(frame);
+        expect(box.left).toBeGreaterThanOrEqual(4);
+        expect(box.right).toBeLessThanOrEqual(124);
+        expect(box.top).toBeGreaterThanOrEqual(4);
+        expect(box.bottom).toBeLessThanOrEqual(124);
+      }
     }
   });
 

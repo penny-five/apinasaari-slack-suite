@@ -3,7 +3,7 @@ import { PomputinUserError } from "./errors";
 const ALIAS_PREFIX = "alias:";
 const MAX_ALIAS_DEPTH = 10;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const VALID_EMOJI_NAME_PATTERN = /^[a-z0-9_+.-]+$/;
+const VALID_EMOJI_NAME_PATTERN = /^[\p{L}\p{N}_+.-]+$/u;
 const ALLOWED_EMOJI_HOST_SUFFIXES = [".slack-edge.com", ".slack.com", ".slack-imgs.com"] as const;
 
 interface ResolvedEmoji {
@@ -56,6 +56,24 @@ const readBodyWithLimit = async (response: Response, maxBytes: number): Promise<
   return new Uint8Array(buffer);
 };
 
+const lookupEmojiEntry = (
+  emojiName: string,
+  emojiMap: Readonly<Record<string, string>>,
+): string | undefined => {
+  const direct = emojiMap[emojiName];
+  if (direct !== undefined) {
+    return direct;
+  }
+
+  for (const [key, value] of Object.entries(emojiMap)) {
+    if (key.normalize("NFC").toLowerCase() === emojiName) {
+      return value;
+    }
+  }
+
+  return undefined;
+};
+
 export class EmojiResolver {
   private readonly fetchFn: typeof fetch;
 
@@ -69,7 +87,7 @@ export class EmojiResolver {
       trimmed.startsWith(":") && trimmed.endsWith(":") && trimmed.length >= 3
         ? trimmed.slice(1, -1)
         : trimmed;
-    const normalized = withoutColons.trim().toLowerCase();
+    const normalized = withoutColons.trim().normalize("NFC").toLowerCase();
 
     if (normalized.length === 0 || !VALID_EMOJI_NAME_PATTERN.test(normalized)) {
       throw new PomputinUserError(
@@ -84,7 +102,7 @@ export class EmojiResolver {
     emojiName: string,
     emojiMap: Readonly<Record<string, string>>,
   ): ResolvedEmoji {
-    let current = emojiName;
+    let current = emojiName.normalize("NFC").toLowerCase();
     const visited = new Set<string>();
 
     for (let depth = 0; depth < MAX_ALIAS_DEPTH; depth += 1) {
@@ -93,7 +111,7 @@ export class EmojiResolver {
       }
       visited.add(current);
 
-      const entry = emojiMap[current];
+      const entry = lookupEmojiEntry(current, emojiMap);
       if (entry === undefined) {
         throw new PomputinUserError(
           `Emojia \`:${emojiName}:\` ei löytynyt tästä Slack-työtilasta. Vain työtilaan lisätyt omat emojit ovat tuettuja.`,
@@ -107,7 +125,7 @@ export class EmojiResolver {
         };
       }
 
-      current = entry.slice(ALIAS_PREFIX.length).trim().toLowerCase();
+      current = entry.slice(ALIAS_PREFIX.length).trim().normalize("NFC").toLowerCase();
     }
 
     throw new PomputinUserError(`Emoji \`:${emojiName}:\` alias-ketju on liian pitkä.`);

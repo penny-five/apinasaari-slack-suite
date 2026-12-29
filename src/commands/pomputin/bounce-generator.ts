@@ -176,22 +176,26 @@ const sampleBilinearIndexed = (
   return palette.mapColor(r, g, b);
 };
 
-const renderIndexedFrame = (
-  source: RgbaImage,
-  targetWidth: number,
-  targetHeight: number,
-  palette: QuantizedPalette,
-): Uint8Array => {
-  const indices = new Uint8Array(targetWidth * targetHeight);
-  const scaleX = source.width / targetWidth;
-  const scaleY = source.height / targetHeight;
+const renderFullCanvasFrame = (params: {
+  readonly source: RgbaImage;
+  readonly left: number;
+  readonly top: number;
+  readonly targetWidth: number;
+  readonly targetHeight: number;
+  readonly palette: QuantizedPalette;
+}): Uint8Array => {
+  const indices = new Uint8Array(CANVAS_SIZE * CANVAS_SIZE);
+  indices.fill(params.palette.transparentIndex);
 
-  for (let y = 0; y < targetHeight; y += 1) {
+  const scaleX = params.source.width / params.targetWidth;
+  const scaleY = params.source.height / params.targetHeight;
+
+  for (let y = 0; y < params.targetHeight; y += 1) {
     const srcY = (y + 0.5) * scaleY - 0.5;
-    const rowOffset = y * targetWidth;
-    for (let x = 0; x < targetWidth; x += 1) {
+    const dstRowOffset = (params.top + y) * CANVAS_SIZE + params.left;
+    for (let x = 0; x < params.targetWidth; x += 1) {
       const srcX = (x + 0.5) * scaleX - 0.5;
-      indices[rowOffset + x] = sampleBilinearIndexed(source, srcX, srcY, palette);
+      indices[dstRowOffset + x] = sampleBilinearIndexed(params.source, srcX, srcY, params.palette);
     }
   }
 
@@ -256,14 +260,21 @@ export class BounceGenerator {
       const bottom = FLOOR_Y - keyframe.liftPx;
       const top = clampInt(bottom - frameHeight, 0, CANVAS_SIZE - frameHeight);
 
-      const indices = renderIndexedFrame(cropped, frameWidth, frameHeight, palette);
+      const indices = renderFullCanvasFrame({
+        source: cropped,
+        left,
+        top,
+        targetWidth: frameWidth,
+        targetHeight: frameHeight,
+        palette,
+      });
       const lzwSubBlocks = this.encoder.encodeFrameLzw(indices, minCodeSize);
 
       uniqueFrames.push({
-        left,
-        top,
-        width: frameWidth,
-        height: frameHeight,
+        left: 0,
+        top: 0,
+        width: CANVAS_SIZE,
+        height: CANVAS_SIZE,
         lzwSubBlocks,
       });
     }
