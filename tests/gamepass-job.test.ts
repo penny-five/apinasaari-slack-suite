@@ -113,13 +113,15 @@ const createGamepassHarness = (
     logger,
   });
 
+  let hasCompletedRun = false;
+
   return {
     db,
     posted,
     requestedCatalogBatches,
     getSiglCalls: () => siglCalls,
-    run: (isoNow: string, seed = false) => {
-      return new GamepassJob().run({
+    run: async (isoNow: string, seed = false) => {
+      const result = await new GamepassJob().run({
         db,
         slack,
         config,
@@ -127,8 +129,11 @@ const createGamepassHarness = (
         channelId: config.channels.gamepass,
         now: instantFromIso(isoNow),
         seed,
+        hasCompletedRun,
         fetchFn,
       });
+      hasCompletedRun = true;
+      return result;
     },
   };
 };
@@ -139,23 +144,29 @@ describe("GamepassJob", () => {
     await db.delete(gamepassSeenGames);
   });
 
-  it("cold-start seeds all PC recent IDs in D1 batches without calling DisplayCatalog", async () => {
+  it("cold-start seeds all PC recent IDs with resolved titles in batches", async () => {
     const initialIds = Array.from({ length: 25 }, (_, i) => `GAMEID${String(i).padStart(2, "0")}`);
+    const catalog = new Map(
+      initialIds.slice(0, 24).map((id) => [id, makeDisplayProduct({ id, title: `Title ${id}` })]),
+    );
     const harness = createGamepassHarness(
       () => initialIds,
-      () => [],
+      (ids) => pickCatalogItems(catalog, ids),
     );
 
     const result = await harness.run("2026-12-29T07:00:00Z");
     expect(result.itemsAnnounced).toBe(0);
     expect(result.metrics).toEqual({ recentCount: 25, seededCount: 25, coldStart: true });
     expect(harness.getSiglCalls()).toBe(1);
-    expect(harness.requestedCatalogBatches).toHaveLength(0);
+    expect(harness.requestedCatalogBatches).toHaveLength(2);
     expect(harness.posted).toHaveLength(0);
 
     const rows = await harness.db.select().from(gamepassSeenGames);
     expect(rows).toHaveLength(25);
     expect(rows.every((row) => row.announcedAt === null)).toBe(true);
+    const byId = new Map(rows.map((row) => [row.productId, row.title]));
+    expect(byId.get("GAMEID00")).toBe("Title GAMEID00");
+    expect(byId.get("GAMEID24")).toBeNull();
   });
 
   it("batches DisplayCatalog fetch for unseen PC titles and formats rich Block Kit cards", async () => {
@@ -203,7 +214,10 @@ describe("GamepassJob", () => {
 
     expect(result.itemsAnnounced).toBe(2);
     expect(result.metrics).toEqual({ recentCount: 4, unseenCount: 2, resolvedCount: 2 });
-    expect(harness.requestedCatalogBatches).toEqual([["NEW1", "NEW2"]]);
+    expect(harness.requestedCatalogBatches).toEqual([
+      ["OLD1", "OLD2"],
+      ["NEW1", "NEW2"],
+    ]);
     expect(harness.posted).toHaveLength(2);
 
     const balatroMsg = harness.posted[0];
@@ -229,7 +243,7 @@ describe("GamepassJob", () => {
     const repeat = await harness.run("2026-12-29T19:00:00Z");
     expect(repeat.itemsAnnounced).toBe(0);
     expect(repeat.metrics).toEqual({ recentCount: 4, unseenCount: 0 });
-    expect(harness.requestedCatalogBatches).toHaveLength(1);
+    expect(harness.requestedCatalogBatches).toHaveLength(2);
     expect(harness.posted).toHaveLength(2);
   });
 

@@ -7,12 +7,30 @@ import { createDefaultJobRegistry } from "../src/jobs/registry";
 const createTestApp = () => {
   const jobRegistry = createDefaultJobRegistry();
   const commandRegistry = createDefaultCommandRegistry(jobRegistry);
-  const mockFetch: typeof fetch = async () => {
+  const mockFetch: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.hostname === "catalog.gamepass.com") {
+      return new Response(
+        JSON.stringify([
+          { siglId: "3fdd7f57-7092-4b65-bd40-5a9dac1b2b84", title: "Recently added" },
+          { id: "MOCKGAME01" },
+        ]),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }
+
     return new Response(
-      JSON.stringify([
-        { siglId: "3fdd7f57-7092-4b65-bd40-5a9dac1b2b84", title: "Recently added" },
-        { id: "MOCKGAME01" },
-      ]),
+      JSON.stringify({
+        Products: [
+          {
+            ProductId: "MOCKGAME01",
+            LocalizedProperties: [{ ProductTitle: "Mock PC Game" }],
+          },
+        ],
+      }),
       {
         status: 200,
         headers: { "Content-Type": "application/json" },

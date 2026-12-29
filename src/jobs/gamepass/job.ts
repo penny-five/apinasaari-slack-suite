@@ -37,14 +37,9 @@ export class GamepassJob extends BaseScheduledJob {
     const unseenIds = recentIds.filter((id) => !seenIds.has(id));
     const nowIso = ctx.now.toString();
 
-    if (ctx.seed || existingRows.length === 0) {
-      return this.seedGames(
-        ctx,
-        recentIds.length,
-        unseenIds,
-        nowIso,
-        existingRows.length === 0 && !ctx.seed,
-      );
+    const isColdStart = !ctx.seed && !ctx.hasCompletedRun && existingRows.length === 0;
+    if (ctx.seed || isColdStart) {
+      return this.seedGames(ctx, client, recentIds.length, unseenIds, nowIso, isColdStart);
     }
 
     if (unseenIds.length === 0) {
@@ -86,18 +81,22 @@ export class GamepassJob extends BaseScheduledJob {
 
   private async seedGames(
     ctx: JobContext,
+    client: GamepassClient,
     recentCount: number,
     unseenIds: readonly string[],
     nowIso: string,
     isColdStart: boolean,
   ): Promise<JobResult> {
+    const resolvedGames = await client.fetchProductDetails(unseenIds, ctx.config.storeRegion);
+    const titlesById = new Map(resolvedGames.map((game) => [game.productId, game.title]));
+
     for (const batch of chunkArray(unseenIds, D1_SEED_BATCH_SIZE)) {
       await ctx.db
         .insert(gamepassSeenGames)
         .values(
           batch.map((productId) => ({
             productId,
-            title: null,
+            title: titlesById.get(productId) ?? null,
             firstSeenAt: nowIso,
             announcedAt: null,
           })),
