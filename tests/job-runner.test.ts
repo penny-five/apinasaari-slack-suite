@@ -5,6 +5,7 @@ import { parseRuntimeConfig } from "../src/config/env";
 import { createDb } from "../src/db/client";
 import { jobRuns } from "../src/db/schema";
 import { BaseScheduledJob } from "../src/jobs/base-job";
+import { PartialJobFailureError } from "../src/jobs/errors";
 import { JobRunner } from "../src/jobs/runner";
 import { type JobSchedule, ScheduleMatcher } from "../src/jobs/schedule";
 import type { JobChannelKey, JobContext, JobResult } from "../src/jobs/types";
@@ -197,5 +198,76 @@ describe("JobRunner, D1 persistence, and alert throttling", () => {
     expect(outcomes).toHaveLength(2);
     expect(outcomes[0]?.status).toBe("error");
     expect(outcomes[1]?.status).toBe("success");
+  });
+
+  it("propagates structured metrics and records partial announcements on PartialJobFailureError", async () => {
+    const db = createDb(env.DB);
+    const config = parseRuntimeConfig(env);
+    const logger = createSilentLogger();
+    const fetchFn: typeof fetch = (input, init) => fetch(input, init);
+    const slack = new SlackClient({
+      botToken: config.slack.botToken,
+      iconEmoji: config.slack.iconEmoji,
+      dryRun: true,
+      fetchFn,
+      logger,
+    });
+    const runner = new JobRunner({
+      db,
+      slack,
+      config,
+      logger,
+      fetchFn,
+      alertCooldownMs: config.alertCooldownMs,
+    });
+
+    const metricsJob = new StubJob({
+      id: "metrics-test-job",
+      channel: "epic",
+      schedule: { kind: "hourly" },
+      executor: async () => {
+        return {
+          itemsAnnounced: 0,
+          summary: "No new offers",
+          metrics: { activeCount: 3, unseenCount: 0 },
+        };
+      },
+    });
+
+    const partialFailJob = new StubJob({
+      id: "partial-fail-job",
+      channel: "gamepass",
+      schedule: { kind: "hourly" },
+      executor: async () => {
+        throw new PartialJobFailureError({
+          message: "Failed to announce 1 of 3 item(s)",
+          itemsAnnounced: 2,
+          failedCount: 1,
+        });
+      },
+    });
+
+    const okOutcome = await runner.run(metricsJob, {
+      now: instantFromIso("2026-12-29T13:00:00Z"),
+      seed: false,
+    });
+    expect(okOutcome.status).toBe("success");
+    expect(okOutcome.metrics).toEqual({ activeCount: 3, unseenCount: 0 });
+
+    const partialOutcome = await runner.run(partialFailJob, {
+      now: instantFromIso("2026-12-29T13:00:00Z"),
+      seed: false,
+    });
+    expect(partialOutcome.status).toBe("error");
+    expect(partialOutcome.itemsAnnounced).toBe(2);
+
+    const [recorded] = await db
+      .select()
+      .from(jobRuns)
+      .where(eq(jobRuns.jobId, "partial-fail-job"))
+      .orderBy(desc(jobRuns.id))
+      .limit(1);
+    expect(recorded?.status).toBe("error");
+    expect(recorded?.itemsAnnounced).toBe(2);
   });
 });

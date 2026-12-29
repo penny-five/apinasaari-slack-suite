@@ -1,13 +1,16 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { RuntimeConfig } from "../config/env";
 import type { Database } from "../db/client";
-import { type JobRunRow, jobRuns } from "../db/schema";
+import { type JobRunInsert, type JobRunRow, jobRuns } from "../db/schema";
+import { formatErrorMessage } from "../lib/error";
 import type { AppLogger } from "../lib/logger";
 import { elapsedMilliseconds, instantFromIso, nowInstant } from "../lib/time";
 import { buildJobFailureBlocks, buildJobRecoveryBlocks } from "../slack/blocks";
 import type { SlackClient } from "../slack/client";
 import type { BaseScheduledJob } from "./base-job";
+import { PartialJobFailureError } from "./errors";
 import { ScheduleMatcher } from "./schedule";
+import type { JobMetrics } from "./types";
 
 interface JobRunnerDependencies {
   readonly db: Database;
@@ -29,16 +32,10 @@ interface JobRunOutcome {
   readonly durationMs: number;
   readonly itemsAnnounced: number;
   readonly summary?: string;
+  readonly metrics?: JobMetrics;
   readonly errorMessage?: string;
   readonly alertSent: boolean;
 }
-
-const formatErrorMessage = (error: unknown): string => {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return String(error);
-};
 
 export class JobRunner {
   private readonly db: Database;
@@ -83,8 +80,10 @@ export class JobRunner {
       const finishedInstant = nowInstant();
       const finishedAt = finishedInstant.toString();
       const durationMs = Math.max(0, elapsedMilliseconds(finishedInstant, executionStart));
-      const alertSent =
-        previousRun?.status === "error" ? await this.sendRecoveryAlert(job.id, finishedAt) : false;
+      let alertSent = false;
+      if (previousRun?.status === "error") {
+        alertSent = await this.sendRecoveryAlert(job.id, finishedAt);
+      }
 
       await this.recordRun({
         jobId: job.id,
@@ -97,18 +96,20 @@ export class JobRunner {
         alertSent,
       });
 
-      this.logger.info(
-        {
-          jobId: job.id,
-          durationMs,
-          itemsAnnounced: result.itemsAnnounced,
-          summary: result.summary,
-          seed: options.seed,
-        },
-        "job.completed",
-      );
+      const completedLog = {
+        jobId: job.id,
+        durationMs,
+        itemsAnnounced: result.itemsAnnounced,
+        summary: result.summary,
+        seed: options.seed,
+      };
+      if (result.metrics) {
+        this.logger.info({ ...completedLog, metrics: result.metrics }, "job.completed");
+      } else {
+        this.logger.info(completedLog, "job.completed");
+      }
 
-      return {
+      const baseOutcome: JobRunOutcome = {
         jobId: job.id,
         status: "success",
         durationMs,
@@ -116,6 +117,10 @@ export class JobRunner {
         summary: result.summary,
         alertSent,
       };
+      if (result.metrics) {
+        return { ...baseOutcome, metrics: result.metrics };
+      }
+      return baseOutcome;
     } catch (error) {
       return this.handleFailure(job.id, startedAt, executionStart, options.now, error);
     }
@@ -156,15 +161,22 @@ export class JobRunner {
     const finishedAt = finishedInstant.toString();
     const durationMs = Math.max(0, elapsedMilliseconds(finishedInstant, executionStart));
     const errorMessage = formatErrorMessage(error);
-
-    this.logger.error(
-      {
-        jobId,
-        durationMs,
-        error: errorMessage,
-      },
-      "job.failed",
-    );
+    let itemsAnnounced = 0;
+    if (error instanceof PartialJobFailureError) {
+      itemsAnnounced = error.itemsAnnounced;
+      this.logger.error(
+        {
+          jobId,
+          durationMs,
+          itemsAnnounced: error.itemsAnnounced,
+          failedCount: error.failedCount,
+          error: errorMessage,
+        },
+        "job.failed",
+      );
+    } else {
+      this.logger.error({ jobId, durationMs, error: errorMessage }, "job.failed");
+    }
 
     const alertSent = await this.maybeSendFailureAlert(jobId, errorMessage, now, finishedAt);
 
@@ -174,7 +186,7 @@ export class JobRunner {
       startedAt,
       finishedAt,
       durationMs,
-      itemsAnnounced: 0,
+      itemsAnnounced,
       errorMessage,
       alertSent,
     });
@@ -183,22 +195,13 @@ export class JobRunner {
       jobId,
       status: "error",
       durationMs,
-      itemsAnnounced: 0,
+      itemsAnnounced,
       errorMessage,
       alertSent,
     };
   }
 
-  private async recordRun(entry: {
-    readonly jobId: string;
-    readonly status: "success" | "error";
-    readonly startedAt: string;
-    readonly finishedAt: string;
-    readonly durationMs: number;
-    readonly itemsAnnounced: number;
-    readonly errorMessage: string | null;
-    readonly alertSent: boolean;
-  }): Promise<void> {
+  private async recordRun(entry: JobRunInsert): Promise<void> {
     await this.db.insert(jobRuns).values(entry);
   }
 
@@ -262,10 +265,7 @@ export class JobRunner {
       return true;
     } catch (alertError) {
       this.logger.error(
-        {
-          jobId,
-          error: formatErrorMessage(alertError),
-        },
+        { jobId, error: formatErrorMessage(alertError) },
         "job.failure_alert.failed",
       );
       return false;
@@ -286,10 +286,7 @@ export class JobRunner {
       return true;
     } catch (alertError) {
       this.logger.error(
-        {
-          jobId,
-          error: formatErrorMessage(alertError),
-        },
+        { jobId, error: formatErrorMessage(alertError) },
         "job.recovery_alert.failed",
       );
       return false;

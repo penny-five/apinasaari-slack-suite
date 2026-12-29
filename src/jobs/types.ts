@@ -16,7 +16,11 @@ export interface JobContext {
   readonly fetchFn: typeof fetch;
 }
 
+type JobMetricValue = string | number | boolean;
+export type JobMetrics = Readonly<Record<string, JobMetricValue>>;
+
 export interface JobResult {
   readonly itemsAnnounced: number;
   readonly summary: string;
+  readonly metrics?: JobMetrics;
 }
