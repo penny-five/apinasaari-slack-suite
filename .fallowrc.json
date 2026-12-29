@@ -27,6 +27,7 @@
     "zones": [
       { "name": "lib", "patterns": ["src/lib/**"] },
       { "name": "config", "patterns": ["src/config/**"] },
+      { "name": "schemas", "patterns": ["src/jobs/*/schema.ts", "src/commands/*/schema.ts"] },
       { "name": "db", "patterns": ["src/db/**"] },
       { "name": "slack", "patterns": ["src/slack/**"] },
       { "name": "jobs", "patterns": ["src/jobs/**"] },
@@ -36,11 +37,18 @@
     "rules": [
       { "from": "lib", "allow": ["lib"] },
       { "from": "config", "allow": ["config"] },
-      { "from": "db", "allow": ["db"] },
+      { "from": "schemas", "allow": ["schemas"] },
+      { "from": "db", "allow": ["db", "schemas"] },
       { "from": "slack", "allow": ["slack", "config", "lib"] },
-      { "from": "jobs", "allow": ["jobs", "config", "db", "lib", "slack"] },
-      { "from": "commands", "allow": ["commands", "config", "db", "jobs", "lib", "slack"] },
-      { "from": "entry", "allow": ["entry", "commands", "config", "db", "jobs", "lib", "slack"] }
+      { "from": "jobs", "allow": ["jobs", "schemas", "config", "db", "lib", "slack"] },
+      {
+        "from": "commands",
+        "allow": ["commands", "schemas", "config", "db", "jobs", "lib", "slack"]
+      },
+      {
+        "from": "entry",
+        "allow": ["entry", "commands", "config", "db", "jobs", "schemas", "lib", "slack"]
+      }
     ]
   }
 }
