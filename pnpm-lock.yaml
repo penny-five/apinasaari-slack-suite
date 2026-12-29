@@ -216,6 +216,9 @@ importers:
       '@commitlint/config-conventional':
         specifier: 21.3.0
         version: 21.3.0
+      '@slack/types':
+        specifier: ^3.6.0
+        version: 3.6.0
       '@tsconfig/strictest':
         specifier: 2.0.9
         version: 2.0.9
@@ -1280,6 +1283,10 @@ packages:
   '@sindresorhus/is@7.2.0':
     resolution: {integrity: sha512-P1Cz1dWaFfR4IR+U13mqqiGsLFf1KbayybWwdd2vfctdV6hDpUkgCY0nKOLLTMSoRd/jJNjtbqzf13K8DCCXQw==}
     engines: {node: '>=18'}
+
+  '@slack/types@3.6.0':
+    resolution: {integrity: sha512-6It3maxpJFEwTyAJV8JN1ndz8egTo/p94+GnMvUB6v1g3oA872TUUDzyHg9u277F2819szodSpmXpNHeOYmwsA==}
+    engines: {node: '>= 20', npm: '>=9.6.4'}
 
   '@speed-highlight/core@1.2.24':
     resolution: {integrity: sha512-qeW2e1l78afw8VhRPfPQ1Gjj+KU5XFQ/OFV5ti6eTa9bruO7mJyZtA4vw0ofqmA3tKCkROE9xLk3VZoeRc98nw==}
@@ -2910,6 +2917,8 @@ snapshots:
   '@simple-libs/stream-utils@2.0.1': {}
 
   '@sindresorhus/is@7.2.0': {}
+
+  '@slack/types@3.6.0': {}
 
   '@speed-highlight/core@1.2.24': {}
 

@@ -48,6 +48,7 @@ export class SlackClient {
         {
           channel: bodyPayload.channel,
           text: bodyPayload.text,
+          username: bodyPayload.username,
           iconEmoji: bodyPayload.icon_emoji,
           blockCount: bodyPayload.blocks ? bodyPayload.blocks.length : 0,
         },

@@ -1,40 +1,31 @@
-type SlackTextObject =
-  | {
-      readonly type: "plain_text";
-      readonly text: string;
-      readonly emoji?: boolean;
-    }
-  | {
-      readonly type: "mrkdwn";
-      readonly text: string;
-    };
+import type {
+  ActionsBlock,
+  ContextBlock,
+  HeaderBlock,
+  KnownBlock,
+  SectionBlock,
+} from "@slack/types";
+import { truncateText } from "../lib/text";
 
-type SlackBlock =
-  | {
-      readonly type: "header";
-      readonly text: {
-        readonly type: "plain_text";
-        readonly text: string;
-        readonly emoji?: boolean;
-      };
-    }
-  | {
-      readonly type: "section";
-      readonly text: SlackTextObject;
-    }
-  | {
-      readonly type: "context";
-      readonly elements: readonly SlackTextObject[];
-    }
-  | {
-      readonly type: "divider";
-    };
+const SLACK_HEADER_TEXT_MAX = 150;
+const SLACK_BUTTON_TEXT_MAX = 75;
+const SLACK_ACTION_ID_MAX = 255;
+const SLACK_ALT_TEXT_MAX = 2000;
+const SLACK_MRKDWN_TEXT_MAX = 3000;
+
+const truncateMrkdwn = (input: string, maxLength: number): string => {
+  if (input.length <= maxLength) {
+    return input;
+  }
+  return `${input.slice(0, maxLength - 1).trimEnd()}…`;
+};
 
 export interface SlackMessagePayload {
   readonly channel: string;
   readonly text: string;
+  readonly username?: string;
   readonly icon_emoji?: string;
-  readonly blocks?: readonly SlackBlock[];
+  readonly blocks?: readonly KnownBlock[];
   readonly unfurl_links?: boolean;
   readonly unfurl_media?: boolean;
 }
@@ -42,37 +33,79 @@ export interface SlackMessagePayload {
 export interface SlackCommandResponse {
   readonly response_type?: "ephemeral" | "in_channel";
   readonly text: string;
-  readonly blocks?: readonly SlackBlock[];
+  readonly blocks?: readonly KnownBlock[];
 }
 
-const headerBlock = (text: string): SlackBlock => {
+export const headerBlock = (text: string): HeaderBlock => {
   return {
     type: "header",
     text: {
       type: "plain_text",
-      text,
+      text: truncateText(text, SLACK_HEADER_TEXT_MAX),
       emoji: true,
     },
   };
 };
 
-export const sectionBlock = (mrkdwn: string): SlackBlock => {
+export const sectionBlock = (mrkdwn: string): SectionBlock => {
   return {
     type: "section",
     text: {
       type: "mrkdwn",
-      text: mrkdwn,
+      text: truncateMrkdwn(mrkdwn, SLACK_MRKDWN_TEXT_MAX),
     },
   };
 };
 
-export const contextBlock = (mrkdwn: string): SlackBlock => {
+export const sectionWithImageBlock = (
+  mrkdwn: string,
+  imageUrl: string,
+  altText: string,
+): SectionBlock => {
+  return {
+    type: "section",
+    text: {
+      type: "mrkdwn",
+      text: truncateMrkdwn(mrkdwn, SLACK_MRKDWN_TEXT_MAX),
+    },
+    accessory: {
+      type: "image",
+      image_url: imageUrl,
+      alt_text: truncateText(altText, SLACK_ALT_TEXT_MAX),
+    },
+  };
+};
+
+export const urlButtonActionsBlock = (
+  label: string,
+  url: string,
+  actionId: string,
+): ActionsBlock => {
+  return {
+    type: "actions",
+    elements: [
+      {
+        type: "button",
+        text: {
+          type: "plain_text",
+          text: truncateText(label, SLACK_BUTTON_TEXT_MAX),
+          emoji: true,
+        },
+        url,
+        action_id: actionId.slice(0, SLACK_ACTION_ID_MAX),
+        style: "primary",
+      },
+    ],
+  };
+};
+
+export const contextBlock = (mrkdwn: string): ContextBlock => {
   return {
     type: "context",
     elements: [
       {
         type: "mrkdwn",
-        text: mrkdwn,
+        text: truncateMrkdwn(mrkdwn, SLACK_MRKDWN_TEXT_MAX),
       },
     ],
   };
@@ -83,10 +116,11 @@ export const buildJobFailureBlocks = (params: {
   readonly jobId: string;
   readonly errorMessage: string;
   readonly timestamp: string;
-}): readonly SlackBlock[] => {
+}): readonly KnownBlock[] => {
+  const safeError = truncateMrkdwn(params.errorMessage, SLACK_MRKDWN_TEXT_MAX - 6);
   return [
     headerBlock(`Job failed: ${params.jobId}`),
-    sectionBlock(`\`\`\`${params.errorMessage}\`\`\``),
+    sectionBlock(`\`\`\`${safeError}\`\`\``),
     contextBlock(`env: *${params.appEnv}* | at: ${params.timestamp}`),
   ];
 };
@@ -95,7 +129,7 @@ export const buildJobRecoveryBlocks = (params: {
   readonly appEnv: string;
   readonly jobId: string;
   readonly timestamp: string;
-}): readonly SlackBlock[] => {
+}): readonly KnownBlock[] => {
   return [
     headerBlock(`Job recovered: ${params.jobId}`),
     sectionBlock(`Scheduled job \`${params.jobId}\` completed successfully again.`),
