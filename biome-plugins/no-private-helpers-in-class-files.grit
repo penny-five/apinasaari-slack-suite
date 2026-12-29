@@ -2,18 +2,10 @@ engine biome(1.0)
 language js(typescript)
 
 or {
-  JsVariableStatement(
-    declaration = JsVariableDeclaration(
-      declarators = contains JsVariableDeclarator(
-        initializer = JsInitializerClause(
-          expression = or {
-            JsArrowFunctionExpression(),
-            JsFunctionExpression()
-          }
-        )
-      )
-    )
-  ) as $decl,
+  JsVariableStatement(declaration=JsVariableDeclaration(declarators=contains JsVariableDeclarator(initializer=JsInitializerClause(expression=or {
+    JsArrowFunctionExpression(),
+    JsFunctionExpression()
+  })))) as $decl,
   JsFunctionDeclaration() as $decl
 } where {
   $decl <: within JsModule() as $mod,
@@ -23,9 +15,5 @@ or {
   $decl <: not within JsArrowFunctionExpression(),
   $decl <: not within JsFunctionExpression(),
   $decl <: not within JsFunctionDeclaration(),
-  register_diagnostic(
-    span = $decl,
-    message = "Move module-private helper function into the class as a private method.",
-    severity = "error"
-  )
+  register_diagnostic(span=$decl, message="Move module-private helper function into the class as a private method.", severity="error")
 }
