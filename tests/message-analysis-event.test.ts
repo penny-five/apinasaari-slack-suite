@@ -1,13 +1,14 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import {
+  CLEF_CLAIM_PATH_RESPONSE,
+  CLEF_FAST_PATH_RESPONSE,
   createEventTestApp,
   createExecutionHarness,
   createReactionPayload,
   createSignedEventRequest,
   type RecordedEphemeral,
   type RecordedPostMessage,
-  VALID_AI_JSON,
 } from "./fixtures/message-analysis";
 
 describe("POST /slack/events reaction-triggered message analysis", () => {
@@ -33,7 +34,7 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
     expect(await res.json()).toEqual({ challenge: "challenge-token-xyz" });
   });
 
-  it("analyzes image + text messages in a thread once and ignores duplicate reactions", async () => {
+  it("uses Clef-only fast path for image+text messages without claims, posts to channel, and deduplicates", async () => {
     const postedMessages: RecordedPostMessage[] = [];
     const postedEphemerals: RecordedEphemeral[] = [];
     const ts = "1700000100.000100";
@@ -46,7 +47,7 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
             {
               id: "F1",
               mimetype: "image/png",
-              thumb_1024: "https://files.slack.com/files-tmb/T1/photo_1024.png",
+              thumb_720: "https://files.slack.com/files-tmb/T1/photo_720.png",
             },
           ],
         },
@@ -54,9 +55,7 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
       postedMessages,
       postedEphemerals,
     });
-    const mockAiRun = vi.fn().mockResolvedValue({
-      choices: [{ message: { content: VALID_AI_JSON } }],
-    });
+    const mockAiRun = vi.fn().mockResolvedValue(CLEF_FAST_PATH_RESPONSE);
     const mockAi = { run: mockAiRun } as unknown as Ai;
 
     const h1 = createExecutionHarness();
@@ -77,11 +76,11 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
     await h1.flush();
 
     expect(mockAiRun).toHaveBeenCalledTimes(1);
+    expect(mockAiRun.mock.calls[0]?.[0]).toBe("@cf/cloudflare/clef-flash");
     expect(postedMessages).toHaveLength(1);
-    expect(postedMessages[0]?.thread_ts).toBe(ts);
-    expect(postedMessages[0]?.reply_broadcast).toBe(true);
-    expect(postedMessages[0]?.text).toContain("Viestianalyysiraportti");
-    expect(postedMessages[0]?.text).toContain("Ableismi-indeksi: 0/10");
+    expect(postedMessages[0]?.thread_ts).toBeUndefined();
+    expect(postedMessages[0]?.reply_broadcast).toBeUndefined();
+    expect(postedMessages[0]?.text).toBe("Luokittelu: Autismikirjo, Maskuliinisuus");
 
     const h2 = createExecutionHarness();
     await app.fetch(
@@ -103,61 +102,56 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
     expect(postedEphemerals).toHaveLength(0);
   });
 
-  it("analyzes text-only messages and ignores non-matching reactions or Slack retries", async () => {
+  it("escalates to ClaimExtractor, Wikipedia, and FactChecker when Clef detects a factual claim", async () => {
     const postedMessages: RecordedPostMessage[] = [];
     const ts = "1700000200.000200";
     const app = createEventTestApp({
-      messagesByTs: { [ts]: { ts, text: "Pelkkä tekstiviesti analysoitavaksi" } },
+      messagesByTs: { [ts]: { ts, text: "Suomi liittyi EU:hun vuonna 1998" } },
       postedMessages,
       postedEphemerals: [],
     });
-    const mockAiRun = vi.fn().mockResolvedValue({
-      choices: [{ message: { content: VALID_AI_JSON } }],
+    const mockAiRun = vi.fn().mockImplementation(async (model: string) => {
+      if (model === "@cf/cloudflare/clef-flash") {
+        return CLEF_CLAIM_PATH_RESPONSE;
+      }
+      if (model === "@cf/zai-org/glm-4.7-flash") {
+        return {
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  claim: "Suomi liittyi Euroopan unioniin vuonna 1998.",
+                  searchQueries: ["Suomi Euroopan unioni"],
+                }),
+              },
+            },
+          ],
+        };
+      }
+      return {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                verdict: "harhaanjohtava",
+                explanation: "Suomi liittyi Euroopan unioniin vuonna 1995, ei 1998.",
+                usedUrls: ["https://fi.wikipedia.org/wiki/Suomi"],
+              }),
+            },
+          },
+        ],
+      };
     });
     const mockAi = { run: mockAiRun } as unknown as Ai;
-
-    const hOther = createExecutionHarness();
-    await app.fetch(
-      await createSignedEventRequest(
-        createReactionPayload({
-          eventId: "EvO",
-          user: "U1",
-          reaction: "thumbsup",
-          channel: "C_TXT",
-          ts,
-        }),
-      ),
-      { ...env, AI: mockAi, DRY_RUN: "false" },
-      hOther.ctx,
-    );
-    await hOther.flush();
-
-    const hRetry = createExecutionHarness();
-    await app.fetch(
-      await createSignedEventRequest(
-        createReactionPayload({
-          eventId: "EvR",
-          user: "U1",
-          reaction: "si-daddari",
-          channel: "C_TXT",
-          ts,
-        }),
-        { "x-slack-retry-num": "1" },
-      ),
-      { ...env, AI: mockAi, DRY_RUN: "false" },
-      hRetry.ctx,
-    );
-    await hRetry.flush();
-    expect(mockAiRun).not.toHaveBeenCalled();
 
     const hValid = createExecutionHarness();
     await app.fetch(
       await createSignedEventRequest(
         createReactionPayload({
-          eventId: "EvV",
+          eventId: "EvClaim",
           user: "U1",
           reaction: "si-daddari",
-          channel: "C_TXT",
+          channel: "C_CLAIM",
           ts,
         }),
       ),
@@ -165,20 +159,21 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
       hValid.ctx,
     );
     await hValid.flush();
-    expect(mockAiRun).toHaveBeenCalledTimes(1);
+
+    expect(mockAiRun).toHaveBeenCalledTimes(3);
     expect(postedMessages).toHaveLength(1);
+    expect(postedMessages[0]?.thread_ts).toBeUndefined();
+    expect(postedMessages[0]?.text).toContain("Faktantarkistus (Harhaanjohtava):");
+    expect(postedMessages[0]?.text).toContain("https://fi.wikipedia.org/wiki/Suomi");
+    expect(postedMessages[0]?.text).toContain("Luokittelu: Disinformaatio, Provokaatio");
   });
 
-  it("ignores reactions added to bot messages", async () => {
+  it("ignores bot messages, non-matching reactions, and Slack retries", async () => {
     const postedMessages: RecordedPostMessage[] = [];
     const botTs = "1700000250.000250";
     const app = createEventTestApp({
       messagesByTs: {
-        [botTs]: {
-          ts: botTs,
-          bot_id: "B_SI_DADDARI",
-          text: "Viestianalyysiraportti",
-        },
+        [botTs]: { ts: botTs, bot_id: "B_SI_DADDARI", text: "Luokittelu: Satiiri" },
       },
       postedMessages,
       postedEphemerals: [],
@@ -201,6 +196,23 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
       hBot.ctx,
     );
     await hBot.flush();
+
+    const hRetry = createExecutionHarness();
+    await app.fetch(
+      await createSignedEventRequest(
+        createReactionPayload({
+          eventId: "EvRetry",
+          user: "U1",
+          reaction: "si-daddari",
+          channel: "C_BOT",
+          ts: botTs,
+        }),
+        { "x-slack-retry-num": "1" },
+      ),
+      { ...env, AI: mockAi, DRY_RUN: "false" },
+      hRetry.ctx,
+    );
+    await hRetry.flush();
 
     expect(mockAiRun).not.toHaveBeenCalled();
     expect(postedMessages).toHaveLength(0);
@@ -245,9 +257,7 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
       await createSignedEventRequest({ ...payload, event_id: "EvF2" }),
       {
         ...env,
-        AI: {
-          run: vi.fn().mockResolvedValue({ choices: [{ message: { content: VALID_AI_JSON } }] }),
-        } as unknown as Ai,
+        AI: { run: vi.fn().mockResolvedValue(CLEF_FAST_PATH_RESPONSE) } as unknown as Ai,
         DRY_RUN: "false",
       },
       h2.ctx,

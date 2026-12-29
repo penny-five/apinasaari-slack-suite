@@ -51,6 +51,12 @@ export const slackConversationsHistoryResponseSchema = z.object({
   messages: z.array(slackHistoryMessageSchema).optional(),
 });
 
+export const slackGetPermalinkResponseSchema = z.object({
+  ok: z.boolean(),
+  error: z.string().optional(),
+  permalink: z.url().optional(),
+});
+
 export type SlackFetchedFile = z.infer<typeof slackFileSchema>;
 export type SlackFetchedMessage = z.infer<typeof slackHistoryMessageSchema>;
 

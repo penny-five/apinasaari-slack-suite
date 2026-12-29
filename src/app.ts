@@ -232,6 +232,7 @@ export class WorkerApp {
       ai: c.env.AI,
       slack,
       config,
+      fetchFn: this.fetchFn,
       logger,
     });
 

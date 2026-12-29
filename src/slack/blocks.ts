@@ -1,6 +1,7 @@
 import type {
   ActionsBlock,
   ContextBlock,
+  DividerBlock,
   HeaderBlock,
   KnownBlock,
   SectionBlock,
@@ -99,6 +100,10 @@ export const urlButtonActionsBlock = (
       },
     ],
   };
+};
+
+export const dividerBlock = (): DividerBlock => {
+  return { type: "divider" };
 };
 
 export const contextBlock = (mrkdwn: string): ContextBlock => {

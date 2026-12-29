@@ -3,54 +3,40 @@ import { nowInstant } from "../../lib/time";
 import type { SlackFetchedFile, SlackFetchedMessage } from "../../slack/schemas";
 import { BaseEventHandler } from "../base-handler";
 import { type EventContext, reactionAddedEventSchema } from "../types";
-import { type MessageAnalysisImage, MessageAnalyzer } from "./analyzer";
 import { MessageAnalysisFormatter } from "./formatter";
+import { MessageAnalysisPipeline } from "./pipeline";
 import { MessageAnalysisStore } from "./store";
+import type { MessageAnalysisImage } from "./triage";
 
 const MAX_IMAGES_PER_MESSAGE = 3;
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const AI_ANALYSIS_TIMEOUT_MS = 25_000;
-const SUPPORTED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const SUPPORTED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 interface MessageAnalysisHandlerDeps {
-  readonly analyzer?: MessageAnalyzer;
+  readonly pipeline?: MessageAnalysisPipeline;
   readonly formatter?: MessageAnalysisFormatter;
 }
 
 export class MessageAnalysisEventHandler extends BaseEventHandler {
   public readonly eventType = "reaction_added";
 
-  private readonly analyzer: MessageAnalyzer;
+  private readonly pipeline: MessageAnalysisPipeline;
   private readonly formatter: MessageAnalysisFormatter;
 
   public constructor(deps: MessageAnalysisHandlerDeps = {}) {
     super();
-    this.analyzer = deps.analyzer ?? new MessageAnalyzer();
+    this.pipeline = deps.pipeline ?? new MessageAnalysisPipeline();
     this.formatter = deps.formatter ?? new MessageAnalysisFormatter();
   }
 
   public async handle(ctx: EventContext): Promise<void> {
-    const parsed = reactionAddedEventSchema.safeParse(ctx.event);
-    if (!parsed.success) {
+    const target = this.parseTriggerEvent(ctx);
+    if (!target) {
       return;
     }
 
-    const event = parsed.data;
-    if (event.item.type !== "message" || !event.item.channel || !event.item.ts) {
-      return;
-    }
-    if (event.reaction !== ctx.config.messageAnalysisEmoji) {
-      return;
-    }
-
-    const channelId = event.item.channel;
-    const messageTs = event.item.ts;
-    const message = await this.safeFetchMessage(ctx, channelId, messageTs);
-    if (!message) {
-      return;
-    }
-    if (this.isBotMessage(message)) {
-      ctx.logger.debug({ channelId, messageTs }, "message_analysis.bot_message_ignored");
+    const message = await this.safeFetchMessage(ctx, target.channelId, target.messageTs);
+    if (!message || this.isBotMessage(message)) {
       return;
     }
 
@@ -62,27 +48,56 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
 
     const store = new MessageAnalysisStore(ctx.db);
     const claimed = await store.tryClaim({
-      channelId,
-      messageTs,
-      triggerUserId: event.user,
-      triggerReaction: event.reaction,
+      channelId: target.channelId,
+      messageTs: target.messageTs,
+      triggerUserId: target.userId,
+      triggerReaction: target.reaction,
       createdAt: nowInstant().toString(),
     });
     if (!claimed) {
-      ctx.logger.debug({ channelId, messageTs }, "message_analysis.duplicate_ignored");
+      ctx.logger.debug(
+        { channelId: target.channelId, messageTs: target.messageTs },
+        "message_analysis.duplicate_ignored",
+      );
       return;
     }
 
     await this.processClaimedMessage({
       ctx,
       store,
-      channelId,
-      messageTs,
-      threadTs: message.thread_ts ?? messageTs,
-      requestedByUserId: event.user,
+      channelId: target.channelId,
+      messageTs: target.messageTs,
+      requestedByUserId: target.userId,
       text: normalizedText,
       imageUrls,
     });
+  }
+
+  private parseTriggerEvent(ctx: EventContext): {
+    readonly channelId: string;
+    readonly messageTs: string;
+    readonly userId: string;
+    readonly reaction: string;
+  } | null {
+    const parsed = reactionAddedEventSchema.safeParse(ctx.event);
+    if (!parsed.success) {
+      return null;
+    }
+
+    const event = parsed.data;
+    if (event.item.type !== "message" || !event.item.channel || !event.item.ts) {
+      return null;
+    }
+    if (event.reaction !== ctx.config.messageAnalysisEmoji) {
+      return null;
+    }
+
+    return {
+      channelId: event.item.channel,
+      messageTs: event.item.ts,
+      userId: event.user,
+      reaction: event.reaction,
+    };
   }
 
   private async safeFetchMessage(
@@ -96,6 +111,22 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
       ctx.logger.error(
         { channelId, messageTs, errorMessage: formatErrorMessage(error) },
         "message_analysis.fetch_message_failed",
+      );
+      return null;
+    }
+  }
+
+  private async safeGetPermalink(
+    ctx: EventContext,
+    channelId: string,
+    messageTs: string,
+  ): Promise<string | null> {
+    try {
+      return await ctx.slack.getPermalink(channelId, messageTs);
+    } catch (error) {
+      ctx.logger.warn(
+        { channelId, messageTs, errorMessage: formatErrorMessage(error) },
+        "message_analysis.permalink_failed",
       );
       return null;
     }
@@ -152,47 +183,41 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
     readonly store: MessageAnalysisStore;
     readonly channelId: string;
     readonly messageTs: string;
-    readonly threadTs: string;
     readonly requestedByUserId: string;
     readonly text: string | undefined;
     readonly imageUrls: readonly string[];
   }): Promise<void> {
-    const { ctx, store, channelId, messageTs, threadTs, requestedByUserId, text, imageUrls } =
-      params;
+    const { ctx, store, channelId, messageTs, requestedByUserId, text, imageUrls } = params;
 
     try {
-      const images: MessageAnalysisImage[] = [];
-      for (const imageUrl of imageUrls) {
-        const downloaded = await ctx.slack.downloadPrivateFile(imageUrl, MAX_IMAGE_BYTES);
-        if (SUPPORTED_IMAGE_MIME_TYPES.has(downloaded.mimeType)) {
-          images.push(downloaded);
-        }
-      }
-
+      const images = await this.downloadSupportedImages(ctx, imageUrls);
       if (text === undefined && images.length === 0) {
         await store.releaseClaim(channelId, messageTs);
         return;
       }
 
-      const result = await this.runWithTimeout(
-        this.analyzer.analyze(ctx.ai, {
-          ...(text !== undefined ? { text } : {}),
-          images,
-        }),
-        AI_ANALYSIS_TIMEOUT_MS,
-      );
+      const { categories, factCheck } = await this.pipeline.run({
+        ai: ctx.ai,
+        fetchFn: ctx.fetchFn,
+        logger: ctx.logger,
+        text,
+        images,
+      });
 
+      const originalPermalink = await this.safeGetPermalink(ctx, channelId, messageTs);
       const formatted = this.formatter.format({
-        result,
+        categories,
+        factCheck,
         requestedByUserId,
+        originalPermalink,
       });
 
       await ctx.slack.postMessage({
         channel: channelId,
-        thread_ts: threadTs,
-        reply_broadcast: true,
         text: formatted.text,
         blocks: formatted.blocks,
+        unfurl_links: false,
+        unfurl_media: false,
       });
 
       await store.markCompleted(channelId, messageTs, nowInstant().toString());
@@ -205,21 +230,18 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
     }
   }
 
-  private async runWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-    let timerId: ReturnType<typeof setTimeout> | undefined;
-    const timeoutPromise = new Promise<never>((_resolve, reject) => {
-      timerId = setTimeout(() => {
-        reject(new Error(`Message analysis timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-    });
-
-    try {
-      return await Promise.race([promise, timeoutPromise]);
-    } finally {
-      if (timerId !== undefined) {
-        clearTimeout(timerId);
+  private async downloadSupportedImages(
+    ctx: EventContext,
+    imageUrls: readonly string[],
+  ): Promise<MessageAnalysisImage[]> {
+    const images: MessageAnalysisImage[] = [];
+    for (const imageUrl of imageUrls) {
+      const downloaded = await ctx.slack.downloadPrivateFile(imageUrl, MAX_IMAGE_BYTES);
+      if (SUPPORTED_IMAGE_MIME_TYPES.has(downloaded.mimeType)) {
+        images.push(downloaded);
       }
     }
+    return images;
   }
 
   private async safeReleaseAndNotify(

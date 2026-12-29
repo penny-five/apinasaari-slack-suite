@@ -15,6 +15,7 @@ import {
   slackConversationsHistoryResponseSchema,
   slackConversationsOpenResponseSchema,
   slackEmojiListResponseSchema,
+  slackGetPermalinkResponseSchema,
 } from "./schemas";
 
 interface SlackClientOptions {
@@ -131,6 +132,32 @@ export class SlackClient {
 
     const matched = data.messages?.find((message) => message.ts === messageTs);
     return matched ?? null;
+  }
+
+  public async getPermalink(channelId: string, messageTs: string): Promise<string | null> {
+    const params = new URLSearchParams({
+      channel: channelId,
+      message_ts: messageTs,
+    });
+
+    const response = await this.fetchFn(
+      `https://slack.com/api/chat.getPermalink?${params.toString()}`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${this.botToken}` },
+      },
+    );
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const parsed = slackGetPermalinkResponseSchema.safeParse(await response.json());
+    if (!parsed.success || !parsed.data.ok || !parsed.data.permalink) {
+      return null;
+    }
+
+    return parsed.data.permalink;
   }
 
   public async downloadPrivateFile(url: string, maxBytes: number): Promise<SlackDownloadedFile> {

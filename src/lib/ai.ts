@@ -26,3 +26,31 @@ export const extractChatCompletionContent = (
   }
   return content;
 };
+
+export const normalizePromptText = (
+  rawText: string | undefined,
+  maxLength: number,
+): string | undefined => {
+  if (rawText === undefined) {
+    return undefined;
+  }
+  const trimmed = rawText.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  return trimmed.slice(0, maxLength);
+};
+
+export const parseAiJsonOutput = (rawContent: string, errorMessage: string): unknown => {
+  const unwrapped = rawContent
+    .trim()
+    .replace(/^```(?:json)?\s*\n?/i, "")
+    .replace(/\n?```$/, "")
+    .trim();
+
+  try {
+    return JSON.parse(unwrapped);
+  } catch {
+    throw new Error(errorMessage);
+  }
+};

@@ -270,5 +270,23 @@ describe("SlackClient", () => {
       reply_broadcast: true,
     });
     expect(sentPayloads[1]?.url).toBe("https://slack.com/api/chat.postEphemeral");
+
+    const permalinkClient = new SlackClient({
+      botToken: "xoxb-secret",
+      iconEmoji: ":si-daddari:",
+      dryRun: false,
+      fetchFn: async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            permalink: "https://apinasaari.slack.com/archives/C123/p1700000000000500",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      logger: createSilentLogger(),
+    });
+    expect(await permalinkClient.getPermalink("C123", "1700000000.000500")).toBe(
+      "https://apinasaari.slack.com/archives/C123/p1700000000000500",
+    );
   });
 });

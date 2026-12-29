@@ -46,5 +46,6 @@ export interface EventContext {
   readonly ai: Ai;
   readonly slack: SlackClient;
   readonly config: RuntimeConfig;
+  readonly fetchFn: typeof fetch;
   readonly logger: AppLogger;
 }

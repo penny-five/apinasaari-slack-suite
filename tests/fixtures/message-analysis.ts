@@ -19,13 +19,25 @@ export interface RecordedEphemeral {
   readonly text: string;
 }
 
-export const VALID_AI_JSON = JSON.stringify({
-  hateSpeech: { score: 0, reason: "Viestissä ei ole vihapuhetta." },
-  homoeroticism: { score: 1, reason: "Sävy on neutraali." },
-  masculinity: { score: 5, reason: "Kohtalaisia maskuliinisia elementtejä." },
-  autismSpectrum: { score: 4, reason: "Tarkkaa yksityiskohtiin keskittymistä." },
-  ableism: { score: 0, reason: "Ei viitteitä ableismista." },
-});
+export const CLEF_FAST_PATH_RESPONSE = {
+  model: "clef-flash",
+  answers: {
+    autismSpectrum: { type: "noul", noul: 0.85 },
+    masculinity: { type: "noul", noul: 0.72 },
+    satire: { type: "noul", noul: 0.1 },
+    hasFactualClaim: { type: "noul", noul: 0.2 },
+  },
+};
+
+export const CLEF_CLAIM_PATH_RESPONSE = {
+  model: "clef-flash",
+  answers: {
+    disinformation: { type: "noul", noul: 0.82 },
+    ragebait: { type: "noul", noul: 0.71 },
+    satire: { type: "noul", noul: 0.05 },
+    hasFactualClaim: { type: "noul", noul: 0.91 },
+  },
+};
 
 export const createReactionPayload = (params: {
   readonly eventId: string;
@@ -90,20 +102,70 @@ export const createExecutionHarness = (): {
   };
 };
 
+const handleWikipediaMock = (url: URL): Response => {
+  if (url.searchParams.get("list") === "search") {
+    return new Response(JSON.stringify({ query: { search: [{ pageid: 42, title: "Suomi" }] } }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  return new Response(
+    JSON.stringify({
+      query: {
+        pages: {
+          "42": {
+            pageid: 42,
+            title: "Suomi",
+            extract: "Suomi liittyi Euroopan unioniin vuonna 1995.",
+            fullurl: "https://fi.wikipedia.org/wiki/Suomi",
+          },
+        },
+      },
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } },
+  );
+};
+
+const jsonResponse = (body: unknown): Response => {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+};
+
 export const createEventTestApp = (params: {
   readonly messagesByTs: Readonly<Record<string, Record<string, unknown>>>;
   readonly postedMessages: RecordedPostMessage[];
   readonly postedEphemerals: RecordedEphemeral[];
 }): WorkerApp["handler"] => {
-  const fetchFn: typeof fetch = async (input, init) => {
-    const url = new URL(String(input));
-    if (url.pathname === "/api/conversations.history") {
+  const slackRoutes: Record<string, (url: URL, init?: RequestInit) => Response> = {
+    "/api/conversations.history": (url) => {
       const ts = url.searchParams.get("latest") ?? "";
       const message = params.messagesByTs[ts];
-      return new Response(JSON.stringify({ ok: true, messages: message ? [message] : [] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
+      return jsonResponse({ ok: true, messages: message ? [message] : [] });
+    },
+    "/api/chat.getPermalink": (url) => {
+      const ch = url.searchParams.get("channel") ?? "C0";
+      const ts = (url.searchParams.get("message_ts") ?? "0").replace(".", "");
+      return jsonResponse({
+        ok: true,
+        permalink: `https://apinasaari.slack.com/archives/${ch}/p${ts}`,
       });
+    },
+    "/api/chat.postMessage": (_url, init) => {
+      params.postedMessages.push(JSON.parse(String(init?.body ?? "{}")) as RecordedPostMessage);
+      return jsonResponse({ ok: true, ts: "1700000099.000001" });
+    },
+    "/api/chat.postEphemeral": (_url, init) => {
+      params.postedEphemerals.push(JSON.parse(String(init?.body ?? "{}")) as RecordedEphemeral);
+      return jsonResponse({ ok: true });
+    },
+  };
+
+  const fetchFn: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.hostname.endsWith(".wikipedia.org")) {
+      return handleWikipediaMock(url);
     }
     if (url.hostname === "files.slack.com") {
       return new Response(new Uint8Array([137, 80, 78, 71, 13, 10]), {
@@ -111,19 +173,9 @@ export const createEventTestApp = (params: {
         headers: { "Content-Type": "image/png" },
       });
     }
-    if (url.pathname === "/api/chat.postMessage") {
-      params.postedMessages.push(JSON.parse(String(init?.body ?? "{}")) as RecordedPostMessage);
-      return new Response(JSON.stringify({ ok: true, ts: "1700000099.000001" }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-    if (url.pathname === "/api/chat.postEphemeral") {
-      params.postedEphemerals.push(JSON.parse(String(init?.body ?? "{}")) as RecordedEphemeral);
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+    const handler = slackRoutes[url.pathname];
+    if (handler) {
+      return handler(url, init);
     }
     throw new Error(`Unexpected fetch URL: ${url.toString()}`);
   };
