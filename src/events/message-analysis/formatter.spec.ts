@@ -42,7 +42,7 @@ describe("MessageAnalysisFormatter", () => {
     });
     expect(formatted.blocks[2]).toMatchObject({
       type: "context",
-      elements: [{ text: "Analyysin pyysi <@U123456>" }],
+      elements: [{ text: "Pyytäjä: <@U123456>" }],
     });
   });
 });

@@ -41,7 +41,7 @@ export class MessageAnalysisFormatter {
       blocks: [
         headerBlock("Viestianalyysiraportti"),
         sectionBlock(mrkdwnSections.join("\n\n")),
-        contextBlock(`Analyysin pyysi <@${params.requestedByUserId}>`),
+        contextBlock(`Pyytäjä: <@${params.requestedByUserId}>`),
       ],
     };
   }
