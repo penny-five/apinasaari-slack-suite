@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { RuntimeConfig } from "../config/env";
 import type { Database } from "../db/client";
+import type { AppLogger } from "../lib/logger";
 import type { SlackClient } from "../slack/client";
 
 export const slackSlashCommandSchema = z.object({
@@ -20,5 +21,7 @@ export interface CommandContext {
   readonly db: Database;
   readonly slack: SlackClient;
   readonly config: RuntimeConfig;
+  readonly fetchFn: typeof fetch;
+  readonly logger: AppLogger;
   readonly waitUntil: (promise: Promise<unknown>) => void;
 }

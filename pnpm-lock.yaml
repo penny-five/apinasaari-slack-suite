@@ -191,6 +191,9 @@ importers:
       hono:
         specifier: 5.0.6
         version: 5.0.6
+      imagescript:
+        specifier: 4.5.1
+        version: 4.5.1
       pino:
         specifier: 10.4.0
         version: 10.4.0
@@ -217,7 +220,7 @@ importers:
         specifier: 21.3.0
         version: 21.3.0
       '@slack/types':
-        specifier: ^3.6.0
+        specifier: 3.6.0
         version: 3.6.0
       '@tsconfig/strictest':
         specifier: 2.0.9
@@ -1715,6 +1718,10 @@ packages:
   hono@5.0.6:
     resolution: {integrity: sha512-1mYlei4WmYX7vg/+hN1Ok4MLmC2U6quQBOG4xBfwVIuAzmfWMckdF8N7oNqRNZrsGLF7iuhMvvxt660gf/C5SQ==}
     engines: {node: '>=22.12.0'}
+
+  imagescript@4.5.1:
+    resolution: {integrity: sha512-7HNCyzrYe3MSsp3qB7Y29G75dizXpM/NAEnHvm6Hy4ch3OIo9/y+hUg517mDFsji+1PIU33OdyMAX0O2elDQVQ==}
+    engines: {node: '>=22.13.0'}
 
   import-fresh@3.3.1:
     resolution: {integrity: sha512-TR3KfrTZTYLPB6jUjfx6MF9WcWrHL9su5TObK4ZkYgBdWKPOFoSoQIdEuTuR82pmtxH2spWG9h6etwfr1pLBqQ==}
@@ -3239,6 +3246,8 @@ snapshots:
       ini: 6.0.0
 
   hono@5.0.6: {}
+
+  imagescript@4.5.1: {}
 
   import-fresh@3.3.1:
     dependencies:

@@ -11,8 +11,8 @@ features:
   slash_commands:
     - command: /si-dev
       url: https://apinasaari-slack-suite-dev.<your-subdomain>.workers.dev/slack/commands
-      description: SI-daddari (dev) commands
-      usage_hint: "[status | help]"
+      description: SI-daddari-komennot (dev)
+      usage_hint: "[status | pomputin :emoji: | help]"
       should_escape: false
 oauth_config:
   scopes:
@@ -20,6 +20,9 @@ oauth_config:
       - chat:write
       - chat:write.customize
       - commands
+      - emoji:read
+      - files:write
+      - im:write
 settings:
   interactivity:
     is_enabled: true

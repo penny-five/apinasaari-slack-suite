@@ -20,7 +20,7 @@ export class CommandRegistry {
     if (!handler) {
       return {
         response_type: "ephemeral",
-        text: `Unknown command \`${ctx.payload.command}\`. Try \`/si help\`.`,
+        text: `Tuntematon komento \`${ctx.payload.command}\`. Katso käytettävissä olevat komennot komennolla \`/si help\`.`,
       };
     }
 

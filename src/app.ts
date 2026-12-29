@@ -177,6 +177,8 @@ export class WorkerApp {
       db,
       slack,
       config,
+      fetchFn: this.fetchFn,
+      logger,
       waitUntil,
     });
 
