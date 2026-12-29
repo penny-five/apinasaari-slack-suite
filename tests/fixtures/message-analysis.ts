@@ -9,6 +9,7 @@ import { SlackRequestVerifier } from "../../src/slack/verifier";
 export interface RecordedPostMessage {
   readonly channel: string;
   readonly thread_ts?: string;
+  readonly reply_broadcast?: boolean;
   readonly text: string;
 }
 

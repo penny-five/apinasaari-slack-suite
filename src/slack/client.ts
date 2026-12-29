@@ -61,6 +61,7 @@ export class SlackClient {
         {
           channel: bodyPayload.channel,
           threadTs: bodyPayload.thread_ts,
+          replyBroadcast: bodyPayload.reply_broadcast,
           text: bodyPayload.text,
           username: bodyPayload.username,
           iconEmoji: bodyPayload.icon_emoji,

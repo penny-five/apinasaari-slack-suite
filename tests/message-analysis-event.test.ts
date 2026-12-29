@@ -79,6 +79,7 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
     expect(mockAiRun).toHaveBeenCalledTimes(1);
     expect(postedMessages).toHaveLength(1);
     expect(postedMessages[0]?.thread_ts).toBe(ts);
+    expect(postedMessages[0]?.reply_broadcast).toBe(true);
     expect(postedMessages[0]?.text).toContain("Viestianalyysiraportti");
     expect(postedMessages[0]?.text).toContain("Ableismi-indeksi: 0/10");
 
