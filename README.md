@@ -2,28 +2,29 @@
 
 # apinasaari-slack-suite
 
-Cloudflare Workers Slack bot suite for `#apinasaari` (scheduled bots and extensible slash commands).
+Cloudflare Workers Slack bot suite for `#apinasaari` (scheduled bots, slash commands, and reaction-triggered Slack Events).
 
 ## Stack
 
-- **Runtime:** TypeScript 7, Hono 5, Zod 4, Pino 10, Drizzle ORM + Cloudflare D1, `@slack/types`
+- **Runtime:** TypeScript 7, Hono 5, Zod 4, Pino 10, Drizzle ORM + Cloudflare D1, Cloudflare Workers AI (`@cf/google/gemma-4-26b-a4b-it`), `imagescript`, `@slack/types`
 - **Quality:** pnpm 12 (supply-chain hardened, exact pins), Biome 2, Fallow 4, Lefthook + Commitlint, GitHub Actions
 
 ## Architecture
 
-Single Cloudflare Worker per environment (`-dev` / `-prod`), each with its own D1 database, Slack App, and channel routing.
+Single Cloudflare Worker per environment (`-dev` / `-prod`), each with its own D1 database, Workers AI binding, Slack App, and channel routing.
 
 ```mermaid
 flowchart LR
   subgraph Triggers
     Cron["Cloudflare Cron\n0 * * * * (hourly)"]
-    SlackIn["Slack Webhooks\n/slack/commands, /slack/interactions"]
+    SlackIn["Slack Webhooks\n/slack/commands, /slack/interactions, /slack/events"]
     Http["HTTP & Dev Admin\n/health, /dev/jobs/:id"]
   end
 
   subgraph Worker["Cloudflare Worker (Hono + Drizzle)"]
     App["WorkerApp\nHMAC Verifier + Router"]
-    CmdReg["CommandRegistry\n/si"]
+    CmdReg["CommandRegistry\n/si (/dev-si): status, pomputin, vince, haiku"]
+    EventReg["EventRegistry\nreaction_added (:si-daddari:)"]
     Matcher["ScheduleMatcher\nEurope/Helsinki"]
     Runner["JobRunner\nRun history + Failure/Recovery alerts"]
 
@@ -32,23 +33,27 @@ flowchart LR
       Epic["EpicJob\n18:00, 19:00"]
     end
 
-    SlackClient["SlackClient + Block Kit\n@slack/types"]
+    SlackClient["SlackClient + Block Kit\nMessages, Threads, Files, Emojis"]
   end
 
   subgraph Storage["Cloudflare D1 (EU)"]
     JobRuns[("job_runs")]
     GpTable[("gamepass_seen_games")]
     EpicTable[("epic_seen_offers")]
+    MsgTable[("message_analysis_processed")]
   end
 
-  subgraph External["External APIs & Slack"]
+  subgraph External["Cloudflare AI, External APIs & Slack"]
+    WorkersAi["Cloudflare Workers AI\n@cf/google/gemma-4-26b-a4b-it"]
     MsApi["Xbox SIGL &\nDisplayCatalog API"]
     EpicApi["Epic Games Store\nFree Promotions API"]
-    SlackApi["Slack Workspace\nBot channels + Alert channel"]
+    SlackApi["Slack Workspace\nChannels, Threads, Files & Alerts"]
   end
 
   Cron --> Matcher --> Runner
-  SlackIn --> App --> CmdReg
+  SlackIn --> App
+  App --> CmdReg
+  App --> EventReg
   Http --> App
   App -. "dev trigger" .-> Runner
 
@@ -65,7 +70,13 @@ flowchart LR
   Epic --> EpicTable
   Epic --> SlackClient
 
+  CmdReg --> WorkersAi
   CmdReg --> SlackClient
+
+  EventReg --> MsgTable
+  EventReg --> WorkersAi
+  EventReg --> SlackClient
+
   SlackClient --> SlackApi
 ```
 
@@ -147,11 +158,11 @@ Install both apps to the `#apinasaari` workspace, invite the bots to their targe
 
 ### 4. Initial Worker Bootstrap & Secrets
 
-| Secret                 | Environments  | Purpose                                                                                        | Where to get it                                                                              |
-| :--------------------- | :------------ | :--------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
-| `SLACK_BOT_TOKEN`      | `dev`, `prod` | Outbound auth (`chat.postMessage`) for bots and alerts                                         | Slack App → **OAuth & Permissions → Bot User OAuth Token** (`xoxb-...`)                      |
-| `SLACK_SIGNING_SECRET` | `dev`, `prod` | Verifies Slack HMAC-SHA256 signatures on incoming `/si` commands & interactions                | Slack App → **Basic Information → App Credentials → Signing Secret**                         |
-| `DEV_ADMIN_TOKEN`      | `dev` only    | Bearer token protecting `POST /dev/jobs/:id` manual job triggers (route is disabled in `prod`) | Generate any random secret (`node -e "console.log(crypto.randomBytes(32).toString('hex'))"`) |
+| Secret                 | Environments  | Purpose                                                                                                         | Where to get it                                                                              |
+| :--------------------- | :------------ | :-------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
+| `SLACK_BOT_TOKEN`      | `dev`, `prod` | Outbound auth (`chat.postMessage`, `chat.postEphemeral`, `conversations.history`, files, emojis)                | Slack App → **OAuth & Permissions → Bot User OAuth Token** (`xoxb-...`)                      |
+| `SLACK_SIGNING_SECRET` | `dev`, `prod` | Verifies Slack HMAC-SHA256 signatures on incoming `/slack/commands`, `/slack/interactions`, and `/slack/events` | Slack App → **Basic Information → App Credentials → Signing Secret**                         |
+| `DEV_ADMIN_TOKEN`      | `dev` only    | Bearer token protecting `POST /dev/jobs/:id` manual job triggers (route is disabled in `prod`)                  | Generate any random secret (`node -e "console.log(crypto.randomBytes(32).toString('hex'))"`) |
 
 Because `cloudflare.config.ts` declares `bindings.secret()`, each Worker must be created once with its secrets via `--secrets-file` before GitHub Actions can deploy updates. Keep **only** secret bindings in `.env.dev` / `.env.prod` (do not include plain env vars like `DRY_RUN`, or `cf deploy --secrets-file` will upload them as remote secrets and conflict with `cloudflare.config.ts` on later deploys).
 
