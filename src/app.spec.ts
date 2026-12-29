@@ -70,7 +70,7 @@ describe("WorkerApp HTTP endpoints", () => {
     });
   });
 
-  it("rejects unsigned POST /slack/commands with 401 and handles signed /si-dev status", async () => {
+  it("rejects unsigned POST /slack/commands with 401 and handles signed /dev-si status", async () => {
     const unsigned = await app.request(
       "/slack/commands",
       {
@@ -88,7 +88,7 @@ describe("WorkerApp HTTP endpoints", () => {
     });
     const timestamp = String(toEpochSeconds(nowInstant()));
     const rawBody = new URLSearchParams({
-      command: "/si-dev",
+      command: "/dev-si",
       text: "status",
       user_id: "U123456",
       user_name: "tester",

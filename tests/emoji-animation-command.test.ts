@@ -167,7 +167,7 @@ describe("/si emoji animation slash commands", () => {
     const app = createTestApp(fetchFn);
     const harness = createExecutionContextHarness();
     const request = await createSignedCommandRequest({
-      command: "/si-dev",
+      command: "/dev-si",
       text: "pomputin :party_alias:",
     });
 
@@ -200,7 +200,7 @@ describe("/si emoji animation slash commands", () => {
     const app = createTestApp(fetchFn);
     const harness = createExecutionContextHarness();
     const request = await createSignedCommandRequest({
-      command: "/si-dev",
+      command: "/dev-si",
       text: "vince :spede:",
     });
 
@@ -240,7 +240,7 @@ describe("/si emoji animation slash commands", () => {
     const app = createTestApp(fetchFn);
     const harness = createExecutionContextHarness();
     const request = await createSignedCommandRequest({
-      command: "/si-dev",
+      command: "/dev-si",
       text: "pomputin frog",
       channelId: "C_PRIVATE",
     });
@@ -258,7 +258,7 @@ describe("/si emoji animation slash commands", () => {
     const app = createTestApp(fetchFn);
 
     const helpReq = await createSignedCommandRequest({
-      command: "/si-dev",
+      command: "/dev-si",
       text: "help",
     });
     const helpRes = await app.fetch(helpReq, { ...env, DRY_RUN: "false" });
@@ -267,7 +267,7 @@ describe("/si emoji animation slash commands", () => {
     expect(helpBody.text).toContain("/si vince :emoji:");
 
     const missingPomputinReq = await createSignedCommandRequest({
-      command: "/si-dev",
+      command: "/dev-si",
       text: "pomputin",
     });
     const missingPomputinRes = await app.fetch(missingPomputinReq, { ...env, DRY_RUN: "false" });
@@ -275,7 +275,7 @@ describe("/si emoji animation slash commands", () => {
     expect(missingPomputinBody.text).toContain("/si pomputin :emoji:");
 
     const missingVinceReq = await createSignedCommandRequest({
-      command: "/si-dev",
+      command: "/dev-si",
       text: "vince",
     });
     const missingVinceRes = await app.fetch(missingVinceReq, { ...env, DRY_RUN: "false" });
@@ -284,7 +284,7 @@ describe("/si emoji animation slash commands", () => {
 
     const harness = createExecutionContextHarness();
     const unknownReq = await createSignedCommandRequest({
-      command: "/si-dev",
+      command: "/dev-si",
       text: "vince :does_not_exist:",
     });
     const unknownRes = await app.fetch(unknownReq, { ...env, DRY_RUN: "false" }, harness.ctx);

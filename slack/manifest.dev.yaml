@@ -9,7 +9,7 @@ features:
     display_name: SI-daddari (Dev)
     always_online: false
   slash_commands:
-    - command: /si-dev
+    - command: /dev-si
       url: https://apinasaari-slack-suite-dev.<your-subdomain>.workers.dev/slack/commands
       description: SI-daddari-komennot (dev)
       usage_hint: "[status | pomputin :emoji: | vince :emoji: | help]"

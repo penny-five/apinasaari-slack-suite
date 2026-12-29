@@ -13,9 +13,9 @@ export class CommandRegistry {
 
   public async dispatch(ctx: CommandContext): Promise<SlackCommandResponse> {
     const normalized = ctx.payload.command.trim().toLowerCase();
-    const handler = this.commands.find(
-      (entry) => entry.command === normalized || `${entry.command}-dev` === normalized,
-    );
+    const handler = this.commands.find((entry) => {
+      return this.matchesCommand(entry.command, normalized);
+    });
 
     if (!handler) {
       return {
@@ -25,6 +25,14 @@ export class CommandRegistry {
     }
 
     return handler.handle(ctx);
+  }
+
+  private matchesCommand(registered: string, incoming: string): boolean {
+    if (registered === incoming) {
+      return true;
+    }
+    const bareName = registered.startsWith("/") ? registered.slice(1) : registered;
+    return `/dev-${bareName}` === incoming;
   }
 }
 
