@@ -25,9 +25,7 @@ export class MessageAnalysisFormatter {
   public format(params: {
     readonly result: MessageAnalysisResult;
     readonly requestedByUserId: string;
-    readonly modelName: string;
   }): FormattedMessageAnalysis {
-    const shortModelName = this.formatModelLabel(params.modelName);
     const mrkdwnSections = METRIC_DESCRIPTORS.map((descriptor) => {
       const assessment: MetricAssessment = params.result[descriptor.key];
       return `*${descriptor.label}*  \`${assessment.score} / 10\`\n${escapeSlackMrkdwn(assessment.reason)}`;
@@ -43,15 +41,8 @@ export class MessageAnalysisFormatter {
       blocks: [
         headerBlock("Viestianalyysiraportti"),
         sectionBlock(mrkdwnSections.join("\n\n")),
-        contextBlock(
-          `Malli: ${escapeSlackMrkdwn(shortModelName)} | Analyysin pyysi <@${params.requestedByUserId}>`,
-        ),
+        contextBlock(`Analyysin pyysi <@${params.requestedByUserId}>`),
       ],
     };
-  }
-
-  private formatModelLabel(modelName: string): string {
-    const segments = modelName.split("/");
-    return segments[segments.length - 1] ?? modelName;
   }
 }

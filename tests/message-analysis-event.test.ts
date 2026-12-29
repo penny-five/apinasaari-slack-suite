@@ -169,6 +169,43 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
     expect(postedMessages).toHaveLength(1);
   });
 
+  it("ignores reactions added to bot messages", async () => {
+    const postedMessages: RecordedPostMessage[] = [];
+    const botTs = "1700000250.000250";
+    const app = createEventTestApp({
+      messagesByTs: {
+        [botTs]: {
+          ts: botTs,
+          bot_id: "B_SI_DADDARI",
+          text: "Viestianalyysiraportti",
+        },
+      },
+      postedMessages,
+      postedEphemerals: [],
+    });
+    const mockAiRun = vi.fn();
+    const mockAi = { run: mockAiRun } as unknown as Ai;
+
+    const hBot = createExecutionHarness();
+    await app.fetch(
+      await createSignedEventRequest(
+        createReactionPayload({
+          eventId: "EvBot",
+          user: "U1",
+          reaction: "si-daddari",
+          channel: "C_BOT",
+          ts: botTs,
+        }),
+      ),
+      { ...env, AI: mockAi, DRY_RUN: "false" },
+      hBot.ctx,
+    );
+    await hBot.flush();
+
+    expect(mockAiRun).not.toHaveBeenCalled();
+    expect(postedMessages).toHaveLength(0);
+  });
+
   it("releases D1 claim and notifies reacting user ephemerally when AI fails, allowing retry", async () => {
     const postedMessages: RecordedPostMessage[] = [];
     const postedEphemerals: RecordedEphemeral[] = [];

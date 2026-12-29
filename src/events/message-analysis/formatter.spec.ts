@@ -13,7 +13,6 @@ describe("MessageAnalysisFormatter", () => {
         ableism: { score: 1, reason: "Ei merkittävää ableistista ilmaisua." },
       },
       requestedByUserId: "U123456",
-      modelName: "@cf/google/gemma-4-26b-a4b-it",
     });
 
     expect(formatted.text).toContain("Viestianalyysiraportti");
@@ -43,7 +42,7 @@ describe("MessageAnalysisFormatter", () => {
     });
     expect(formatted.blocks[2]).toMatchObject({
       type: "context",
-      elements: [{ text: "Malli: gemma-4-26b-a4b-it | Analyysin pyysi <@U123456>" }],
+      elements: [{ text: "Analyysin pyysi <@U123456>" }],
     });
   });
 });

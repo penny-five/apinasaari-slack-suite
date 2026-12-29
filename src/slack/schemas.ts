@@ -40,6 +40,8 @@ const slackHistoryMessageSchema = z.object({
   ts: z.string().min(1),
   thread_ts: z.string().min(1).optional(),
   text: z.string().optional(),
+  bot_id: z.string().min(1).optional(),
+  subtype: z.string().min(1).optional(),
   files: z.array(slackFileSchema).optional(),
 });
 

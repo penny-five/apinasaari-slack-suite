@@ -48,6 +48,10 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
     if (!message) {
       return;
     }
+    if (this.isBotMessage(message)) {
+      ctx.logger.debug({ channelId, messageTs }, "message_analysis.bot_message_ignored");
+      return;
+    }
 
     const normalizedText = this.extractMessageText(message);
     const imageUrls = this.extractImageUrls(message);
@@ -94,6 +98,10 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
       );
       return null;
     }
+  }
+
+  private isBotMessage(message: SlackFetchedMessage): boolean {
+    return message.bot_id !== undefined || message.subtype === "bot_message";
   }
 
   private extractMessageText(message: SlackFetchedMessage): string | undefined {
@@ -173,7 +181,6 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
       const formatted = this.formatter.format({
         result,
         requestedByUserId,
-        modelName: MessageAnalyzer.MODEL,
       });
 
       await ctx.slack.postMessage({
