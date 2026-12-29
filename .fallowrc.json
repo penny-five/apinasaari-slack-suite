@@ -1,0 +1,46 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "minimumVersion": "4.0.0",
+  "entry": ["cloudflare.config.ts"],
+  "ignorePatterns": [".cloudflare/**"],
+  "rules": {
+    "unused-file": "error",
+    "unused-export": "error",
+    "unused-type": "error",
+    "unused-dependency": "error",
+    "unused-dev-dependency": "error",
+    "unused-class-member": "error",
+    "unused-protected-class-member": "error",
+    "circular-dependency": "error",
+    "boundary-violation": "error",
+    "code-duplication": "error",
+    "high-cyclomatic-complexity": "error",
+    "high-cognitive-complexity": "error",
+    "long-file": "error"
+  },
+  "health": {
+    "maxCyclomatic": 12,
+    "maxCognitive": 15,
+    "maxFileLines": 300
+  },
+  "boundaries": {
+    "zones": [
+      { "name": "lib", "patterns": ["src/lib/**"] },
+      { "name": "config", "patterns": ["src/config/**"] },
+      { "name": "db", "patterns": ["src/db/**"] },
+      { "name": "slack", "patterns": ["src/slack/**"] },
+      { "name": "jobs", "patterns": ["src/jobs/**"] },
+      { "name": "commands", "patterns": ["src/commands/**"] },
+      { "name": "entry", "patterns": ["src/app.ts", "src/index.ts"] }
+    ],
+    "rules": [
+      { "from": "lib", "allow": ["lib"] },
+      { "from": "config", "allow": ["config"] },
+      { "from": "db", "allow": ["db"] },
+      { "from": "slack", "allow": ["slack", "config", "lib"] },
+      { "from": "jobs", "allow": ["jobs", "config", "db", "lib", "slack"] },
+      { "from": "commands", "allow": ["commands", "config", "db", "jobs", "lib", "slack"] },
+      { "from": "entry", "allow": ["entry", "commands", "config", "db", "jobs", "lib", "slack"] }
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+# Slack App Manifest — Dev environment
+# Replace <your-subdomain> with your Cloudflare Workers subdomain before importing at https://api.slack.com/apps
+display_information:
+  name: SI-daddari (Dev)
+  description: Tekoälyn viimeinen askel
+  background_color: "#1D1222"
+features:
+  bot_user:
+    display_name: SI-daddari (Dev)
+    always_online: false
+  slash_commands:
+    - command: /si-dev
+      url: https://apinasaari-slack-suite-dev.<your-subdomain>.workers.dev/slack/commands
+      description: SI-daddari (dev) commands
+      usage_hint: "[status | help]"
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - chat:write.customize
+      - commands
+settings:
+  interactivity:
+    is_enabled: true
+    request_url: https://apinasaari-slack-suite-dev.<your-subdomain>.workers.dev/slack/interactions
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Cloudflare / Vite build & local state
+.cloudflare/
+.wrangler/
+dist/
+coverage/
+
+# Local secrets & env
+.dev.vars
+.env
+.env.*
+!.env.example
+!.dev.vars.example
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.log

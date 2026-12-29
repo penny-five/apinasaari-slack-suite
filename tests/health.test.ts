@@ -1,0 +1,117 @@
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { WorkerApp } from "../src/app";
+import { createDefaultCommandRegistry } from "../src/commands/registry";
+import { createDefaultJobRegistry } from "../src/jobs/registry";
+
+const createTestApp = () => {
+  const jobRegistry = createDefaultJobRegistry();
+  const commandRegistry = createDefaultCommandRegistry(jobRegistry);
+  return new WorkerApp({
+    jobRegistry,
+    commandRegistry,
+    fetchFn: (input, init) => fetch(input, init),
+  }).handler;
+};
+
+describe("HTTP endpoints", () => {
+  const app = createTestApp();
+
+  it("returns worker metadata from GET /health", async () => {
+    const res = await app.request("/health", {}, env);
+    expect(res.status).toBe(200);
+
+    const body = (await res.json()) as {
+      ok: boolean;
+      env: string;
+      region: string;
+      timeZone: string;
+      jobs: string[];
+    };
+
+    expect(body).toEqual({
+      ok: true,
+      env: "dev",
+      region: "FI",
+      timeZone: "Europe/Helsinki",
+      jobs: ["gamepass", "epic"],
+    });
+  });
+
+  it("requires a valid bearer token on POST /dev/jobs/:id", async () => {
+    const unauthorized = await app.request("/dev/jobs/gamepass", { method: "POST" }, env);
+    expect(unauthorized.status).toBe(401);
+
+    const wrongToken = await app.request(
+      "/dev/jobs/gamepass",
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer wrong-token" },
+      },
+      env,
+    );
+    expect(wrongToken.status).toBe(401);
+  });
+
+  it("executes a known job via POST /dev/jobs/:id in dev", async () => {
+    const token = env.DEV_ADMIN_TOKEN;
+    expect(token).toBeDefined();
+
+    const res = await app.request(
+      "/dev/jobs/gamepass?seed=true",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      env,
+    );
+    expect(res.status).toBe(200);
+
+    const outcome = (await res.json()) as { jobId: string; status: string };
+    expect(outcome.jobId).toBe("gamepass");
+    expect(outcome.status).toBe("success");
+  });
+
+  it("rejects invalid seed values, unknown jobs, and disables /dev/jobs/:id in prod", async () => {
+    const token = env.DEV_ADMIN_TOKEN;
+    expect(token).toBeDefined();
+
+    const badSeed = await app.request(
+      "/dev/jobs/gamepass?seed=maybe",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      env,
+    );
+    expect(badSeed.status).toBe(400);
+
+    const unknown = await app.request(
+      "/dev/jobs/does-not-exist",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      env,
+    );
+    expect(unknown.status).toBe(404);
+
+    const prodRes = await app.request(
+      "/dev/jobs/gamepass",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      {
+        ...env,
+        APP_ENV: "prod",
+        CHANNELS: {
+          gamepass: "C0000000GP1",
+          epic: "C0000000EP1",
+          alert: "C0000000AL1",
+        },
+      },
+    );
+    expect(prodRes.status).toBe(404);
+  });
+});
