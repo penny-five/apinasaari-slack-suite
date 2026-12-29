@@ -1,3 +1,5 @@
+![Apinasaari Slack Suite](docs/banner.jpg)
+
 # apinasaari-slack-suite
 
 Cloudflare Workers Slack bot suite for `#apinasaari` (scheduled bots and extensible slash commands).
