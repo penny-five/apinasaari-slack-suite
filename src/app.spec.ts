@@ -1,8 +1,10 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { WorkerApp } from "../src/app";
-import { createDefaultCommandRegistry } from "../src/commands/registry";
-import { createDefaultJobRegistry } from "../src/jobs/registry";
+import { WorkerApp } from "./app";
+import { createDefaultCommandRegistry } from "./commands/registry";
+import { createDefaultJobRegistry } from "./jobs/registry";
+import { nowInstant, toEpochSeconds } from "./lib/time";
+import { SlackRequestVerifier } from "./slack/verifier";
 
 const createTestApp = () => {
   const jobRegistry = createDefaultJobRegistry();
@@ -44,7 +46,7 @@ const createTestApp = () => {
   }).handler;
 };
 
-describe("HTTP endpoints", () => {
+describe("WorkerApp HTTP endpoints", () => {
   const app = createTestApp();
 
   it("returns worker metadata from GET /health", async () => {
@@ -66,6 +68,54 @@ describe("HTTP endpoints", () => {
       timeZone: "Europe/Helsinki",
       jobs: ["gamepass", "epic"],
     });
+  });
+
+  it("rejects unsigned POST /slack/commands with 401 and handles signed /si-dev status", async () => {
+    const unsigned = await app.request(
+      "/slack/commands",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "command=%2Fsi&text=status",
+      },
+      env,
+    );
+    expect(unsigned.status).toBe(401);
+
+    const verifier = new SlackRequestVerifier({
+      signingSecret: env.SLACK_SIGNING_SECRET,
+      maxDriftSeconds: 300,
+    });
+    const timestamp = String(toEpochSeconds(nowInstant()));
+    const rawBody = new URLSearchParams({
+      command: "/si-dev",
+      text: "status",
+      user_id: "U123456",
+      user_name: "tester",
+      channel_id: "C0000000DEV",
+      response_url: "https://hooks.slack.com/commands/T000/B000/XXX",
+    }).toString();
+
+    const signature = await verifier.computeSignature(timestamp, rawBody);
+
+    const res = await app.request(
+      "/slack/commands",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "x-slack-request-timestamp": timestamp,
+          "x-slack-signature": signature,
+        },
+        body: rawBody,
+      },
+      env,
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { response_type: string; text: string };
+    expect(body.response_type).toBe("ephemeral");
+    expect(body.text).toContain("SI-daddari (dev) tila");
   });
 
   it("requires a valid bearer token on POST /dev/jobs/:id", async () => {

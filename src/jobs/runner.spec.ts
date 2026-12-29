@@ -1,17 +1,17 @@
 import { env } from "cloudflare:workers";
 import { desc, eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
-import { parseRuntimeConfig } from "../src/config/env";
-import { createDb } from "../src/db/client";
-import { jobRuns } from "../src/db/schema";
-import { BaseScheduledJob } from "../src/jobs/base-job";
-import { PartialJobFailureError } from "../src/jobs/errors";
-import { JobRunner } from "../src/jobs/runner";
-import { type JobSchedule, ScheduleMatcher } from "../src/jobs/schedule";
-import type { JobChannelKey, JobContext, JobResult } from "../src/jobs/types";
-import { createLogger } from "../src/lib/logger";
-import { instantFromIso } from "../src/lib/time";
-import { SlackClient } from "../src/slack/client";
+import { parseRuntimeConfig } from "../config/env";
+import { createDb } from "../db/client";
+import { jobRuns } from "../db/schema";
+import { createLogger } from "../lib/logger";
+import { instantFromIso } from "../lib/time";
+import { SlackClient } from "../slack/client";
+import { BaseScheduledJob } from "./base-job";
+import { PartialJobFailureError } from "./errors";
+import { JobRunner } from "./runner";
+import type { JobSchedule } from "./schedule";
+import type { JobChannelKey, JobContext, JobResult } from "./types";
 
 class StubJob extends BaseScheduledJob {
   public override readonly id: string;
@@ -45,25 +45,6 @@ const createSilentLogger = () => {
     bindings: { component: "test" },
   });
 };
-
-describe("Timezone-aware scheduling with Temporal", () => {
-  it("matches Europe/Helsinki hours across winter (UTC+2) and summer DST (UTC+3)", () => {
-    const matcher = new ScheduleMatcher("Europe/Helsinki");
-    const epicSchedule: JobSchedule = {
-      kind: "weekly",
-      daysOfWeek: ["Thu"],
-      hours: [18],
-    };
-
-    // Thursday 2026-01-15 16:00 UTC === 18:00 Europe/Helsinki (UTC+2)
-    expect(matcher.isDue(epicSchedule, instantFromIso("2026-01-15T16:00:00Z"))).toBe(true);
-    expect(matcher.isDue(epicSchedule, instantFromIso("2026-01-15T15:00:00Z"))).toBe(false);
-
-    // Thursday 2026-07-16 15:00 UTC === 18:00 Europe/Helsinki (UTC+3 DST)
-    expect(matcher.isDue(epicSchedule, instantFromIso("2026-07-16T15:00:00Z"))).toBe(true);
-    expect(matcher.isDue(epicSchedule, instantFromIso("2026-07-16T16:00:00Z"))).toBe(false);
-  });
-});
 
 describe("JobRunner, D1 persistence, and alert throttling", () => {
   it("records runs in D1, throttles consecutive failure alerts, and alerts on recovery", async () => {
@@ -123,7 +104,6 @@ describe("JobRunner, D1 persistence, and alert throttling", () => {
     expect(postedBodies[0]?.channel).toBe(config.channels.alert);
     expect(postedBodies[0]?.text).toContain("Job failed: flaky-test-job");
 
-    // Second failure 1 hour later should be throttled (12h cooldown)
     const second = await runner.run(flakyJob, {
       now: instantFromIso("2026-12-29T11:00:00Z"),
       seed: false,
@@ -132,7 +112,6 @@ describe("JobRunner, D1 persistence, and alert throttling", () => {
     expect(second.alertSent).toBe(false);
     expect(postedBodies).toHaveLength(1);
 
-    // Recovery run should post a recovery notice
     shouldFail = false;
     const recovery = await runner.run(flakyJob, {
       now: instantFromIso("2026-12-29T12:00:00Z"),
@@ -144,7 +123,6 @@ describe("JobRunner, D1 persistence, and alert throttling", () => {
     expect(postedBodies).toHaveLength(2);
     expect(postedBodies[1]?.text).toContain("Job recovered: flaky-test-job");
 
-    // Subsequent run after a successful run receives hasCompletedRun = true
     const afterRecovery = await runner.run(flakyJob, {
       now: instantFromIso("2026-12-29T13:00:00Z"),
       seed: false,

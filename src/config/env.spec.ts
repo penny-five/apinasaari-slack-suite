@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { parseRuntimeConfig } from "../src/config/env";
+import { parseRuntimeConfig } from "./env";
 
 describe("Environment channel configuration", () => {
   it("resolves omitted bot channels from CHANNELS.default in dev and honors explicit overrides", () => {

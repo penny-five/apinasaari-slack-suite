@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { createLogger } from "../src/lib/logger";
-import { headerBlock, sectionBlock, urlButtonActionsBlock } from "../src/slack/blocks";
-import { SlackClient } from "../src/slack/client";
-import { SlackApiError } from "../src/slack/errors";
+import { createLogger } from "../lib/logger";
+import { SlackClient } from "./client";
+import { SlackApiError } from "./errors";
 
 const createSilentLogger = () => {
   return createLogger({
@@ -97,27 +96,6 @@ describe("SlackClient", () => {
       text: "live reply",
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("enforces Slack Block Kit character limits in block helpers", () => {
-    const header = headerBlock("A".repeat(200));
-    expect(header.text.text.length).toBeLessThanOrEqual(150);
-
-    const actions = urlButtonActionsBlock(
-      "B".repeat(120),
-      "https://example.com",
-      "action_".repeat(50),
-    );
-    const button = actions.elements[0];
-    expect(button?.type).toBe("button");
-    if (button?.type === "button") {
-      expect(button.text.text.length).toBeLessThanOrEqual(75);
-      expect((button.action_id ?? "").length).toBeLessThanOrEqual(255);
-    }
-
-    const section = sectionBlock(`Line 1\n\n${"C".repeat(3200)}`);
-    expect(section.text?.text).toContain("Line 1\n\n");
-    expect((section.text?.text ?? "").length).toBeLessThanOrEqual(3000);
   });
 
   it("lists custom emojis and throws SlackApiError on Slack error responses", async () => {

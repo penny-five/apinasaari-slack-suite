@@ -1,14 +1,14 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { parseRuntimeConfig } from "../src/config/env";
-import { createDb } from "../src/db/client";
-import { gamepassSeenGames } from "../src/db/schema";
-import { PartialJobFailureError } from "../src/jobs/errors";
-import { GamepassJob } from "../src/jobs/gamepass/job";
-import { createLogger } from "../src/lib/logger";
-import { instantFromIso } from "../src/lib/time";
-import type { SlackMessagePayload } from "../src/slack/blocks";
-import { SlackClient } from "../src/slack/client";
+import { parseRuntimeConfig } from "../../config/env";
+import { createDb } from "../../db/client";
+import { gamepassSeenGames } from "../../db/schema";
+import { createLogger } from "../../lib/logger";
+import { instantFromIso } from "../../lib/time";
+import type { SlackMessagePayload } from "../../slack/blocks";
+import { SlackClient } from "../../slack/client";
+import { PartialJobFailureError } from "../errors";
+import { GamepassJob } from "./job";
 
 const makeSiglResponse = (productIds: readonly string[]) => {
   return [
@@ -239,7 +239,6 @@ describe("GamepassJob", () => {
     expect(JSON.stringify(indieMsg?.blocks)).toContain("A clever indie game with no cover art.");
     expect(JSON.stringify(indieMsg?.blocks)).not.toContain('"accessory"');
 
-    // Repeat run must not call DisplayCatalog or re-post
     const repeat = await harness.run("2026-12-29T19:00:00Z");
     expect(repeat.itemsAnnounced).toBe(0);
     expect(repeat.metrics).toEqual({ recentCount: 4, unseenCount: 0 });

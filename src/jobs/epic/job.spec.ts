@@ -1,21 +1,21 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { parseRuntimeConfig } from "../src/config/env";
-import { createDb } from "../src/db/client";
-import { epicSeenOffers } from "../src/db/schema";
-import { EpicJob } from "../src/jobs/epic/job";
-import { PartialJobFailureError } from "../src/jobs/errors";
-import { createLogger } from "../src/lib/logger";
-import { instantFromIso } from "../src/lib/time";
-import type { SlackMessagePayload } from "../src/slack/blocks";
-import { SlackClient } from "../src/slack/client";
 import {
   jsonResponse,
   makeEpicResponse,
   makePromo,
   mysteryOfferElement,
   weeklyOfferElement,
-} from "./fixtures/epic";
+} from "../../../tests/fixtures/epic";
+import { parseRuntimeConfig } from "../../config/env";
+import { createDb } from "../../db/client";
+import { epicSeenOffers } from "../../db/schema";
+import { createLogger } from "../../lib/logger";
+import { instantFromIso } from "../../lib/time";
+import type { SlackMessagePayload } from "../../slack/blocks";
+import { SlackClient } from "../../slack/client";
+import { PartialJobFailureError } from "../errors";
+import { EpicJob } from "./job";
 
 interface EpicHarnessOptions {
   readonly onSlackPost?: (payload: SlackMessagePayload, callIndex: number) => Response | undefined;
