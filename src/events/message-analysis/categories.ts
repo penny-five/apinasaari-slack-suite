@@ -287,9 +287,9 @@ export const MESSAGE_CATEGORIES: readonly CategoryDefinition[] = [
 ];
 
 export const FACTUAL_CLAIM_QUESTION: ClefNoulQuestion = noul(
-  "Does this message or attached image state a concrete, objective, verifiable factual claim (such as a date, statistic, historical event, scientific fact, or public-figure claim) that can be fact-checked?",
-  "Contains a specific, verifiable factual claim about the real world.",
-  "Purely subjective opinion, casual chat, greeting, question, or contains no verifiable factual claim.",
+  "Does this message or attached image make a factual claim, historical generalization, urban legend, folk myth, or broad assertion about society, history, science, health, or how things work (even if phrased casually or colloquially)?",
+  "Asserts something about reality, history, society, science, dates, or statistics that can be fact-checked or debunked, including casual 'back in the day' generalizations.",
+  "Purely personal feelings, greetings, logistics, jokes with no factual premise, or open questions without an embedded factual assertion.",
 );
 
 export const CATEGORY_LABEL_BY_KEY: Readonly<Record<MessageCategoryKey, string>> =

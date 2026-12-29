@@ -12,7 +12,7 @@ const CLEF_MODEL_SELECTOR = "clef-flash";
 const MAX_STATE_LENGTH = 4000;
 const CATEGORY_THRESHOLD = 0.65;
 const SATIRE_GUARD_THRESHOLD = 0.7;
-const FACTUAL_CLAIM_THRESHOLD = 0.6;
+const FACTUAL_CLAIM_THRESHOLD = 0.45;
 const MAX_DISPLAYED_TAGS = 4;
 
 export interface MessageAnalysisImage {

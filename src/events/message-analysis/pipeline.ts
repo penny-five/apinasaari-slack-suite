@@ -75,6 +75,15 @@ export class MessageAnalysisPipeline {
       ...(params.contextLines.length > 0 ? { contextLines: params.contextLines } : {}),
     };
     const triage = await this.triage.evaluate(params.ai, contentInput);
+    params.logger.info(
+      {
+        categories: triage.categories,
+        shouldFactCheck: triage.shouldFactCheck,
+        factualClaimProbability: triage.factualClaimProbability,
+        satireProbability: triage.satireProbability,
+      },
+      "message_analysis.triage_completed",
+    );
 
     if (!triage.shouldFactCheck) {
       return { categories: triage.categories, factCheck: null };
