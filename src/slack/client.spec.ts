@@ -254,6 +254,7 @@ describe("SlackClient", () => {
     await client.postMessage({
       channel: "C123",
       thread_ts: "1700000000.000500",
+      reply_broadcast: true,
       text: "Vastaus ketjuun",
     });
     await client.postEphemeral({
@@ -266,6 +267,7 @@ describe("SlackClient", () => {
     expect(sentPayloads[0]?.body).toMatchObject({
       channel: "C123",
       thread_ts: "1700000000.000500",
+      reply_broadcast: true,
     });
     expect(sentPayloads[1]?.url).toBe("https://slack.com/api/chat.postEphemeral");
   });

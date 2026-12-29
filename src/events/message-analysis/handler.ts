@@ -179,6 +179,7 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
       await ctx.slack.postMessage({
         channel: channelId,
         thread_ts: threadTs,
+        reply_broadcast: true,
         text: formatted.text,
         blocks: formatted.blocks,
       });
