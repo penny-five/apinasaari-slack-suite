@@ -4,14 +4,14 @@ Cloudflare Workers Slack bot suite for `#apinasaari` (scheduled bots and extensi
 
 ## Stack
 
-- **Runtime:** TypeScript 7, Hono 5, Zod 4, Pino 10, Drizzle ORM + Cloudflare D1, native Temporal API
-- **Cloudflare:** `cf` CLI v1 (`cloudflare.config.ts`), Vite 8 (`@cloudflare/vite-plugin`), Vitest 5 (`@cloudflare/vitest-plugin`)
+- **Runtime:** TypeScript 7, Hono 5, Zod 4, Pino 10, Drizzle ORM + Cloudflare D1
 - **Quality:** pnpm 12 (supply-chain hardened, exact pins), Biome 2, Fallow 4, Lefthook + Commitlint, GitHub Actions
 
 ## Local Development
 
 ```bash
-cp .dev.vars.example .dev.vars
+cp .env.example .env.dev
+# Optional: set DRY_RUN=true in .env.local to log Slack calls locally without posting
 pnpm install
 pnpm run dev
 ```
@@ -56,7 +56,7 @@ pnpm exec cf tags account-resources update --body '{"resource_type":"d1_database
 pnpm exec cf tags account-resources update --body '{"resource_type":"d1_database","resource_id":"<PROD_D1_UUID>","tags":{"project":"apinasaari-slack-suite","environment":"prod","managed_by":"github-actions"}}'
 ```
 
-_(Note: `.github/workflows/deploy.yml` also re-applies these tags to both the Worker and its D1 database on every deploy.)_
+_(Note: `.github/workflows/deploy-dev.yml` and `.github/workflows/deploy-prod.yml` also re-apply these tags to both the Worker and its D1 database on every deploy.)_
 
 ### 2. Cloudflare Account API Token (for GitHub Actions)
 
@@ -83,30 +83,41 @@ Install both apps to the `#apinasaari` workspace, invite the bots to their targe
 - In **`dev`**, set `channels.default` (with optional per-bot overrides).
 - In **`prod`**, `default` is forbidden — set every channel (`gamepass`, `epic`, `alert`) explicitly.
 
-### 4. Worker Secrets
+### 4. Initial Worker Bootstrap & Secrets
 
-After each Worker is deployed the first time, set its secrets (never commit secrets). You can add them in the Cloudflare Dashboard (**Workers & Pages → `<worker>` → Settings → Variables and Secrets**) or via `cf` CLI:
+| Secret                 | Environments  | Purpose                                                                                        | Where to get it                                                                              |
+| :--------------------- | :------------ | :--------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
+| `SLACK_BOT_TOKEN`      | `dev`, `prod` | Outbound auth (`chat.postMessage`) for bots and alerts                                         | Slack App → **OAuth & Permissions → Bot User OAuth Token** (`xoxb-...`)                      |
+| `SLACK_SIGNING_SECRET` | `dev`, `prod` | Verifies Slack HMAC-SHA256 signatures on incoming `/si` commands & interactions                | Slack App → **Basic Information → App Credentials → Signing Secret**                         |
+| `DEV_ADMIN_TOKEN`      | `dev` only    | Bearer token protecting `POST /dev/jobs/:id` manual job triggers (route is disabled in `prod`) | Generate any random secret (`node -e "console.log(crypto.randomBytes(32).toString('hex'))"`) |
+
+Because `cloudflare.config.ts` declares `bindings.secret()`, each Worker must be created once with its secrets via `--secrets-file` before GitHub Actions can deploy updates. Keep **only** secret bindings in `.env.dev` / `.env.prod` (do not include plain env vars like `DRY_RUN`, or `cf deploy --secrets-file` will upload them as remote secrets and conflict with `cloudflare.config.ts` on later deploys).
 
 ```bash
-# Dev Worker
-pnpm exec cf workers secrets update SLACK_BOT_TOKEN --worker apinasaari-slack-suite-dev --type secret_text --text "<xoxb-dev-token>"
-pnpm exec cf workers secrets update SLACK_SIGNING_SECRET --worker apinasaari-slack-suite-dev --type secret_text --text "<dev-signing-secret>"
-pnpm exec cf workers secrets update DEV_ADMIN_TOKEN --worker apinasaari-slack-suite-dev --type secret_text --text "<random-dev-admin-token>"
+# Dev Worker (uses gitignored .env.dev: SLACK_BOT_TOKEN, SLACK_SIGNING_SECRET, DEV_ADMIN_TOKEN)
+pnpm run build:dev
+pnpm exec cf deploy --prebuilt --mode dev --secrets-file .env.dev
 
-# Prod Worker
-pnpm exec cf workers secrets update SLACK_BOT_TOKEN --worker apinasaari-slack-suite-prod --type secret_text --text "<xoxb-prod-token>"
-pnpm exec cf workers secrets update SLACK_SIGNING_SECRET --worker apinasaari-slack-suite-prod --type secret_text --text "<prod-signing-secret>"
+# Prod Worker (uses gitignored .env.prod: SLACK_BOT_TOKEN, SLACK_SIGNING_SECRET)
+pnpm run build:prod
+pnpm exec cf deploy --prebuilt --mode prod --secrets-file .env.prod
 ```
 
-_(Tip: Setting secrets in the Dashboard avoids leaving token values in local shell history.)_
+To rotate or update a secret after the Worker exists, use the Cloudflare Dashboard (**Workers & Pages → `<worker>` → Settings → Variables and Secrets**) or `cf`:
+
+```bash
+pnpm exec cf workers secrets update SLACK_BOT_TOKEN --worker apinasaari-slack-suite-dev --type secret_text --text "<new-value>"
+```
+
+_(Tip: Updating secrets in the Dashboard avoids leaving token values in local shell history.)_
 
 ### 5. GitHub Environments (Trunk-Based Deploy)
 
 Configure two GitHub Environments (`dev` and `prod`) under **Settings → Environments**:
 
-- **`dev`** (auto-deploys on push to `main`):
+- **`dev`** (auto-deploys on push to `main` via **Deploy Dev**):
   - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
   - Variables: `D1_DATABASE_ID` (`21d807ba-8cd2-4b75-8c79-87b09fc86f3c`)
-- **`prod`** (add **Required reviewers** manual approval gate):
+- **`prod`** (promoted manually via **Actions → Deploy Prod → Run workflow**):
   - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
   - Variables: `D1_DATABASE_ID` (`885673f9-9ea9-4de2-92d7-a548bf81781e`)

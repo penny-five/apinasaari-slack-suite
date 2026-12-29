@@ -1,7 +1,0 @@
-# Copy to .dev.vars for local development (never commit .dev.vars)
-SLACK_BOT_TOKEN=xoxb-your-dev-bot-token
-SLACK_SIGNING_SECRET=your-dev-signing-secret
-DEV_ADMIN_TOKEN=local-dev-secret-token
-
-# Set to "true" to log Slack messages instead of posting to Slack
-DRY_RUN=true

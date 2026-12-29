@@ -9,10 +9,10 @@ coverage/
 
 # Local secrets & env
 .dev.vars
+.dev.vars.*
 .env
 .env.*
 !.env.example
-!.dev.vars.example
 
 # Editor / OS
 .DS_Store
