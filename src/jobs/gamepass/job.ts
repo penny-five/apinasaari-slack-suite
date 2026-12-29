@@ -1,20 +1,17 @@
+import { chunkArray } from "../../lib/array";
 import { BaseScheduledJob } from "../base-job";
 import type { JobSchedule } from "../schedule";
 import type { JobChannelKey, JobContext, JobResult } from "../types";
+import { GamepassClient } from "./client";
+import { GamepassMessageFormatter } from "./formatter";
+import { gamepassSeenGames } from "./schema";
 
-/**
- * Xbox Game Pass watcher stub.
- *
- * When porting the n8n workflow:
- * 1. Add Game Pass-owned table(s) in `src/jobs/gamepass/schema.ts` and re-export from `src/db/schema.ts`.
- * 2. Fetch catalog for `ctx.config.storeRegion` (`FI`) and validate response with `zod`.
- * 3. Diff against D1; if `ctx.seed` is true, persist current items without posting to Slack.
- * 4. Otherwise post newly added games to `ctx.channelId` via `ctx.slack.postMessage(...)`.
- */
+const D1_SEED_BATCH_SIZE = 20;
+
 export class GamepassJob extends BaseScheduledJob {
   public override readonly id = "gamepass";
   public override readonly description =
-    "Checks for newly added Xbox Game Pass titles and announces them in Slack";
+    "Checks for newly added Xbox PC Game Pass titles and announces them in Slack";
   public override readonly channel: JobChannelKey = "gamepass";
   public override readonly schedule: JobSchedule = {
     kind: "daily",
@@ -22,19 +19,120 @@ export class GamepassJob extends BaseScheduledJob {
   };
 
   public override async run(ctx: JobContext): Promise<JobResult> {
+    const client = new GamepassClient(ctx.fetchFn);
+    const recentIds = await client.fetchRecentPcProductIds(ctx.config.storeRegion);
+
+    if (recentIds.length === 0) {
+      return {
+        itemsAnnounced: 0,
+        summary: "No PC Game Pass titles returned by catalog",
+        metrics: { recentCount: 0, unseenCount: 0 },
+      };
+    }
+
+    const existingRows = await ctx.db
+      .select({ productId: gamepassSeenGames.productId })
+      .from(gamepassSeenGames);
+    const seenIds = new Set(existingRows.map((row) => row.productId));
+    const unseenIds = recentIds.filter((id) => !seenIds.has(id));
+    const nowIso = ctx.now.toString();
+
+    if (ctx.seed || existingRows.length === 0) {
+      return this.seedGames(
+        ctx,
+        recentIds.length,
+        unseenIds,
+        nowIso,
+        existingRows.length === 0 && !ctx.seed,
+      );
+    }
+
+    if (unseenIds.length === 0) {
+      return {
+        itemsAnnounced: 0,
+        summary: "No new PC Game Pass titles",
+        metrics: { recentCount: recentIds.length, unseenCount: 0 },
+      };
+    }
+
+    const newGames = await client.fetchProductDetails(unseenIds, ctx.config.storeRegion);
+    const formatter = new GamepassMessageFormatter();
+    const announced = await this.announceItems(ctx, newGames, {
+      describe: (game) => ({ itemId: game.productId, title: game.title }),
+      format: (game) => formatter.format(ctx.channelId, game),
+      markSeen: async (game) => {
+        await ctx.db
+          .insert(gamepassSeenGames)
+          .values({
+            productId: game.productId,
+            title: game.title,
+            firstSeenAt: nowIso,
+            announcedAt: nowIso,
+          })
+          .onConflictDoNothing();
+      },
+    });
+
+    return {
+      itemsAnnounced: announced,
+      summary: "Announced new PC Game Pass titles",
+      metrics: {
+        recentCount: recentIds.length,
+        unseenCount: unseenIds.length,
+        resolvedCount: newGames.length,
+      },
+    };
+  }
+
+  private async seedGames(
+    ctx: JobContext,
+    recentCount: number,
+    unseenIds: readonly string[],
+    nowIso: string,
+    isColdStart: boolean,
+  ): Promise<JobResult> {
+    for (const batch of chunkArray(unseenIds, D1_SEED_BATCH_SIZE)) {
+      await ctx.db
+        .insert(gamepassSeenGames)
+        .values(
+          batch.map((productId) => ({
+            productId,
+            title: null,
+            firstSeenAt: nowIso,
+            announcedAt: null,
+          })),
+        )
+        .onConflictDoNothing();
+    }
+
     ctx.logger.info(
       {
         jobId: this.id,
-        region: ctx.config.storeRegion,
-        channelId: ctx.channelId,
-        seed: ctx.seed,
+        recentCount,
+        seededCount: unseenIds.length,
+        coldStart: isColdStart,
       },
-      "job.gamepass.stub",
+      "job.gamepass.seeded",
     );
+
+    const metrics = {
+      recentCount,
+      seededCount: unseenIds.length,
+      coldStart: isColdStart,
+    };
+
+    if (isColdStart) {
+      return {
+        itemsAnnounced: 0,
+        summary: "Cold-start seeded PC Game Pass titles",
+        metrics,
+      };
+    }
 
     return {
       itemsAnnounced: 0,
-      summary: "Game Pass job stub (awaiting n8n workflow port)",
+      summary: "Seeded PC Game Pass titles",
+      metrics,
     };
   }
 }

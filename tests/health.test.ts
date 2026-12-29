@@ -7,10 +7,22 @@ import { createDefaultJobRegistry } from "../src/jobs/registry";
 const createTestApp = () => {
   const jobRegistry = createDefaultJobRegistry();
   const commandRegistry = createDefaultCommandRegistry(jobRegistry);
+  const mockFetch: typeof fetch = async () => {
+    return new Response(
+      JSON.stringify([
+        { siglId: "3fdd7f57-7092-4b65-bd40-5a9dac1b2b84", title: "Recently added" },
+        { id: "MOCKGAME01" },
+      ]),
+      {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+  };
   return new WorkerApp({
     jobRegistry,
     commandRegistry,
-    fetchFn: (input, init) => fetch(input, init),
+    fetchFn: mockFetch,
   }).handler;
 };
 
