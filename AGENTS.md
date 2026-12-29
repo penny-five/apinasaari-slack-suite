@@ -14,15 +14,16 @@ Canonical instructions for AI coding agents (Antigravity, Claude Code, Codex, et
 
 - **Object-oriented + arrow-function style** is enforced via `biome.json` and `.fallowrc.json`:
   - Prefer classes (`BaseScheduledJob`, `BaseSlashCommand`, `JobRunner`, `SlackClient`, `SlackRequestVerifier`, `ScheduleMatcher`, `WorkerApp`) for stateful/domain components, clients, and formatters.
-  - Inside class modules, prefer `private` / `private static` class methods over standalone module-private helper functions where appropriate (respecting Biome's `useThisInClassMethods`).
+  - Inside class modules, keep helper logic on the class as `private` (or `private static`) methods — **never** declare module-private standalone helper functions in a file that defines a class (enforced via Biome GritQL plugin `biome-plugins/no-private-helpers-in-class-files.grit`).
   - Prefer early returns and explicit `if` statements over ternary expressions, especially for multi-line or complex conditions.
   - Use **Pino** (`createLogger` from `src/lib/logger.ts`) for structured logging and native **Temporal** utilities (`src/lib/time.ts`) for all date/time handling.
   - **Defensive & explicit configuration:** Never silently fall back to default values when configuration or required inputs are missing—fail loudly via Zod validation or explicit constructor/runtime guards.
   - One class per file (`noExcessiveClassesPerFile`).
-  - Explicit `public` / `protected` / `private` modifiers and `readonly` class properties (`useConsistentMemberAccessibility`, `useReadonlyClassProperties`, `useThisInClassMethods`).
+  - Explicit `public` / `protected` / `private` modifiers and `readonly` class properties (`useConsistentMemberAccessibility`, `useReadonlyClassProperties`).
   - Use arrow functions (`const fn = (...) => { ... }`) instead of `function` declarations/expressions (`useConsistentFunctionStyle`, `useArrowFunction`). Prefer explicit block bodies `{ return ...; }` unless the arrow function is very short and fits cleanly on one line.
   - Prefer `interface` for object shapes (`useConsistentTypeDefinitions`) and property-style function signatures in interfaces (`useConsistentMethodSignatures`).
   - Respect architectural module boundaries defined in `.fallowrc.json` (no circular imports; lower layers like `lib`/`config`/`db`/`slack` must never import higher layers like `jobs`/`commands`/`app`).
+  - **Testing & co-location:** Unit tests MUST live right next to the source file they test using the `*.spec.ts` suffix (e.g., `src/slack/client.ts` → `src/slack/client.spec.ts`), enforced by `tests/unit-test-colocation.test.ts`. Reserve `tests/*.test.ts` strictly for cross-cutting/end-to-end integration tests, repo policy tests, and shared fixtures/setup.
 
 ## Free-Tier Constraints to Respect
 
@@ -62,7 +63,7 @@ pnpm run db:generate      # Generate Drizzle SQL migrations into migrations/
 2. Create `src/jobs/<bot>/schema.ts` (if stateful) with `<bot>_*` table names, re-export it from `src/db/schema.ts`, and run `pnpm run db:generate`.
 3. Create `src/jobs/<bot>/job.ts` extending `BaseScheduledJob` and validate external API responses with `zod`.
 4. Register the job in `createDefaultJobRegistry()` in `src/jobs/registry.ts`.
-5. Add unit/integration tests under `tests/` using mocked fixture payloads (never depend on live external APIs in CI).
+5. Add co-located unit tests (`src/jobs/<bot>/<file>.spec.ts`) using mocked fixture payloads (never depend on live external APIs in CI).
 
 ## Adding a New Slash Command
 
