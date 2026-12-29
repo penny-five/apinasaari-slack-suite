@@ -1,6 +1,6 @@
 import { Animation, Frame, Image } from "imagescript";
 import { describe, expect, it } from "vitest";
-import { PomputinUserError } from "./errors";
+import { EmojiAnimationUserError } from "./errors";
 import { ImageDecoder } from "./image-decoder";
 
 describe("ImageDecoder", () => {
@@ -36,10 +36,10 @@ describe("ImageDecoder", () => {
     expect(decodedGif.data[2]).toBeLessThan(50);
   });
 
-  it("rejects invalid image data with PomputinUserError", async () => {
+  it("rejects invalid image data with EmojiAnimationUserError", async () => {
     const decoder = new ImageDecoder();
     await expect(decoder.decode(new Uint8Array([0, 1, 2, 3, 4]))).rejects.toThrow(
-      PomputinUserError,
+      EmojiAnimationUserError,
     );
   });
 });

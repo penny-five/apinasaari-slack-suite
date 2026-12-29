@@ -1,17 +1,9 @@
-import { Animation, type Frame } from "imagescript";
+import { Animation } from "imagescript";
 import { describe, expect, it } from "vitest";
+import { createNoisySprite, getOpaqueBounds } from "../../../../tests/fixtures/emoji-animation";
+import type { RgbaImage } from "../../../lib/image/rgba-image";
+import { EmojiAnimationUserError } from "../errors";
 import { BounceGenerator } from "./bounce-generator";
-import { PomputinUserError } from "./errors";
-import type { RgbaImage } from "./image-decoder";
-
-interface OpaqueBox {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-  readonly width: number;
-  readonly height: number;
-}
 
 const createTestSprite = (width: number, height: number): RgbaImage => {
   const data = new Uint8Array(width * height * 4);
@@ -25,50 +17,6 @@ const createTestSprite = (width: number, height: number): RgbaImage => {
     }
   }
   return { width, height, data };
-};
-
-const createNoisySprite = (width: number, height: number): RgbaImage => {
-  const data = new Uint8Array(width * height * 4);
-  let seed = 1337;
-  const nextByte = (): number => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return (seed >>> 24) & 0xff;
-  };
-  for (let i = 0; i < data.length; i += 4) {
-    data[i] = nextByte();
-    data[i + 1] = nextByte();
-    data[i + 2] = nextByte();
-    data[i + 3] = 255;
-  }
-  return { width, height, data };
-};
-
-const getOpaqueBounds = (frame: Frame): OpaqueBox => {
-  let left = frame.width;
-  let right = -1;
-  let top = frame.height;
-  let bottom = -1;
-
-  for (let y = 0; y < frame.height; y += 1) {
-    for (let x = 0; x < frame.width; x += 1) {
-      const alpha = frame.image.bitmap[(y * frame.width + x) * 4 + 3] ?? 0;
-      if (alpha > 0) {
-        left = Math.min(left, x);
-        right = Math.max(right, x);
-        top = Math.min(top, y);
-        bottom = Math.max(bottom, y);
-      }
-    }
-  }
-
-  return {
-    left: frame.xOffset + left,
-    top: frame.yOffset + top,
-    right: frame.xOffset + right + 1,
-    bottom: frame.yOffset + bottom + 1,
-    width: right - left + 1,
-    height: bottom - top + 1,
-  };
 };
 
 describe("BounceGenerator", () => {
@@ -109,14 +57,19 @@ describe("BounceGenerator", () => {
       const box0 = getOpaqueBounds(frame0);
       const box8 = getOpaqueBounds(frame8);
 
-      expect(box0.width).toBeGreaterThan(box8.width);
-      expect(box0.height).toBeLessThan(box8.height);
-      expect(box0.bottom).toBe(124);
-      expect(box8.bottom).toBe(104);
+      expect(box0).not.toBeNull();
+      expect(box8).not.toBeNull();
 
-      expect(frame0.image.bitmap[3]).toBe(0);
-      expect(box0.left).toBeGreaterThan(0);
-      expect(box0.top).toBeGreaterThan(0);
+      if (box0 && box8) {
+        expect(box0.width).toBeGreaterThan(box8.width);
+        expect(box0.height).toBeLessThan(box8.height);
+        expect(box0.bottom).toBe(124);
+        expect(box8.bottom).toBe(104);
+
+        expect(frame0.image.bitmap[3]).toBe(0);
+        expect(box0.left).toBeGreaterThan(0);
+        expect(box0.top).toBeGreaterThan(0);
+      }
 
       expect(frame9.image.bitmap).toEqual(frame7.image.bitmap);
       expect(frame15.image.bitmap).toEqual(frame1.image.bitmap);
@@ -148,10 +101,13 @@ describe("BounceGenerator", () => {
         expect(frame.height).toBe(128);
 
         const box = getOpaqueBounds(frame);
-        expect(box.left).toBeGreaterThanOrEqual(4);
-        expect(box.right).toBeLessThanOrEqual(124);
-        expect(box.top).toBeGreaterThanOrEqual(4);
-        expect(box.bottom).toBeLessThanOrEqual(124);
+        expect(box).not.toBeNull();
+        if (box) {
+          expect(box.left).toBeGreaterThanOrEqual(4);
+          expect(box.right).toBeLessThanOrEqual(124);
+          expect(box.top).toBeGreaterThanOrEqual(4);
+          expect(box.bottom).toBeLessThanOrEqual(124);
+        }
       }
     }
   });
@@ -170,6 +126,6 @@ describe("BounceGenerator", () => {
       data: new Uint8Array(32 * 32 * 4),
     };
     const generator = new BounceGenerator();
-    expect(() => generator.generate(empty)).toThrow(PomputinUserError);
+    expect(() => generator.generate(empty)).toThrow(EmojiAnimationUserError);
   });
 });

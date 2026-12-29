@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EmojiResolver } from "./emoji-resolver";
-import { PomputinUserError } from "./errors";
+import { EmojiAnimationUserError } from "./errors";
 
 describe("EmojiResolver", () => {
   it("normalizes emoji names with or without colons, supports Finnish letters, and rejects invalid inputs", () => {
@@ -8,9 +8,9 @@ describe("EmojiResolver", () => {
     expect(EmojiResolver.parseEmojiName("party_parrot-1")).toBe("party_parrot-1");
     expect(EmojiResolver.parseEmojiName(":setä_arkadia:")).toBe("setä_arkadia");
     expect(EmojiResolver.parseEmojiName(`:seta\u0308_arkadia:`)).toBe("setä_arkadia");
-    expect(() => EmojiResolver.parseEmojiName("::")).toThrow(PomputinUserError);
-    expect(() => EmojiResolver.parseEmojiName("two words")).toThrow(PomputinUserError);
-    expect(() => EmojiResolver.parseEmojiName("🖕")).toThrow(PomputinUserError);
+    expect(() => EmojiResolver.parseEmojiName("::")).toThrow(EmojiAnimationUserError);
+    expect(() => EmojiResolver.parseEmojiName("two words")).toThrow(EmojiAnimationUserError);
+    expect(() => EmojiResolver.parseEmojiName("🖕")).toThrow(EmojiAnimationUserError);
   });
 
   it("resolves alias chains, Unicode emoji names, and rejects missing emojis, cycles, and disallowed URLs", () => {
@@ -34,9 +34,9 @@ describe("EmojiResolver", () => {
       url: "https://emoji.slack-edge.com/T123/set%C3%A4_arkadia/abc.png",
     });
 
-    expect(() => EmojiResolver.resolveUrl("missing", emojiMap)).toThrow(PomputinUserError);
-    expect(() => EmojiResolver.resolveUrl("loop_a", emojiMap)).toThrow(PomputinUserError);
-    expect(() => EmojiResolver.resolveUrl("evil", emojiMap)).toThrow(PomputinUserError);
+    expect(() => EmojiResolver.resolveUrl("missing", emojiMap)).toThrow(EmojiAnimationUserError);
+    expect(() => EmojiResolver.resolveUrl("loop_a", emojiMap)).toThrow(EmojiAnimationUserError);
+    expect(() => EmojiResolver.resolveUrl("evil", emojiMap)).toThrow(EmojiAnimationUserError);
   });
 
   it("rejects oversized image downloads", async () => {
@@ -50,6 +50,6 @@ describe("EmojiResolver", () => {
     const resolver = new EmojiResolver(mockFetch);
     await expect(
       resolver.fetchImageBytes("https://emoji.slack-edge.com/T123/big/big.png"),
-    ).rejects.toThrow(PomputinUserError);
+    ).rejects.toThrow(EmojiAnimationUserError);
   });
 });

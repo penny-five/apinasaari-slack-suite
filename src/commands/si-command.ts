@@ -3,22 +3,29 @@ import { jobRuns } from "../db/schema";
 import type { JobRegistry } from "../jobs/registry";
 import { contextBlock, type SlackCommandResponse, sectionBlock } from "../slack/blocks";
 import { BaseSlashCommand } from "./base-command";
-import { EmojiResolver } from "./pomputin/emoji-resolver";
-import { PomputinUserError } from "./pomputin/errors";
-import { PomputinService } from "./pomputin/service";
+import {
+  createPomputinEffect,
+  createVinceEffect,
+  type EmojiAnimationEffect,
+} from "./emoji-animation/effects";
+import { EmojiResolver } from "./emoji-animation/emoji-resolver";
+import { EmojiAnimationUserError } from "./emoji-animation/errors";
+import { EmojiAnimationService } from "./emoji-animation/service";
 import type { CommandContext } from "./types";
 
 export class SiCommand extends BaseSlashCommand {
   public override readonly command = "/si";
-  public override readonly description = "SI-daddari-komennot (status, pomputin, help)";
+  public override readonly description = "SI-daddari-komennot (status, pomputin, vince, help)";
 
   private readonly jobRegistry: JobRegistry;
-  private readonly pomputinService: PomputinService;
+  private readonly emojiAnimationService: EmojiAnimationService;
+  private readonly emojiAnimationEffects: readonly EmojiAnimationEffect[];
 
   public constructor(jobRegistry: JobRegistry) {
     super();
     this.jobRegistry = jobRegistry;
-    this.pomputinService = new PomputinService();
+    this.emojiAnimationService = new EmojiAnimationService();
+    this.emojiAnimationEffects = [createPomputinEffect(), createVinceEffect()];
   }
 
   public override async handle(ctx: CommandContext): Promise<SlackCommandResponse> {
@@ -31,20 +38,15 @@ export class SiCommand extends BaseSlashCommand {
       return this.handleStatus(ctx);
     }
 
-    if (subcommand === "pomputin") {
-      return this.handlePomputin(ctx, tokens.slice(1));
+    const effect = this.emojiAnimationEffects.find((entry) => {
+      return entry.subcommand === subcommand;
+    });
+    if (effect !== undefined) {
+      return this.handleEmojiAnimation(ctx, effect, tokens.slice(1));
     }
 
     if (subcommand === "help") {
-      return {
-        response_type: "ephemeral",
-        text: "SI-daddari-komennot: `/si status`, `/si pomputin :emoji:`, `/si help`",
-        blocks: [
-          sectionBlock(
-            "*SI-daddari*\n• `/si status` — näytä viimeisimmät ajastettujen bottien ajot\n• `/si pomputin :emoji:` — luo pomppiva GIF-versio olemassa olevasta emojista\n• `/si help` — näytä käytettävissä olevat komennot",
-          ),
-        ],
-      };
+      return this.buildHelpResponse();
     }
 
     return {
@@ -53,12 +55,37 @@ export class SiCommand extends BaseSlashCommand {
     };
   }
 
-  private handlePomputin(ctx: CommandContext, args: readonly string[]): SlackCommandResponse {
+  private buildHelpResponse(): SlackCommandResponse {
+    const effectCommands = this.emojiAnimationEffects.map((effect) => {
+      return `\`/si ${effect.subcommand} :emoji:\``;
+    });
+    const effectLines = this.emojiAnimationEffects.map((effect) => {
+      return `• \`/si ${effect.subcommand} :emoji:\` — ${effect.helpDescription}`;
+    });
+    const lines = [
+      "*SI-daddari*",
+      "• `/si status` — näytä viimeisimmät ajastettujen bottien ajot",
+      ...effectLines,
+      "• `/si help` — näytä käytettävissä olevat komennot",
+    ];
+
+    return {
+      response_type: "ephemeral",
+      text: `SI-daddari-komennot: \`/si status\`, ${effectCommands.join(", ")}, \`/si help\``,
+      blocks: [sectionBlock(lines.join("\n"))],
+    };
+  }
+
+  private handleEmojiAnimation(
+    ctx: CommandContext,
+    effect: EmojiAnimationEffect,
+    args: readonly string[],
+  ): SlackCommandResponse {
     const rawEmoji = args[0];
     if (!rawEmoji || args.length > 1) {
       return {
         response_type: "ephemeral",
-        text: "Käyttö: `/si pomputin :emoji:` (esim. `/si pomputin :varhasormi:`).",
+        text: `Käyttö: \`/si ${effect.subcommand} :emoji:\` (esim. \`/si ${effect.subcommand} :varhasormi:\`).`,
       };
     }
 
@@ -66,21 +93,21 @@ export class SiCommand extends BaseSlashCommand {
     try {
       emojiName = EmojiResolver.parseEmojiName(rawEmoji);
     } catch (error) {
-      const message =
-        error instanceof PomputinUserError
-          ? error.message
-          : "Anna kelvollinen `#apinasaari`-emojin nimi, esim. `/si pomputin :varhasormi:`.";
+      let message = `Anna kelvollinen \`#apinasaari\`-emojin nimi, esim. \`/si ${effect.subcommand} :varhasormi:\`.`;
+      if (error instanceof EmojiAnimationUserError) {
+        message = error.message;
+      }
       return {
         response_type: "ephemeral",
         text: message,
       };
     }
 
-    ctx.waitUntil(this.pomputinService.execute(ctx, emojiName));
+    ctx.waitUntil(this.emojiAnimationService.execute(ctx, effect, emojiName));
 
     return {
       response_type: "ephemeral",
-      text: `Luodaan pomppivaa GIF-versiota emojista \`:${emojiName}:\`...`,
+      text: `Luodaan ${effect.adjectivePartitive} GIF-versiota emojista \`:${emojiName}:\`...`,
     };
   }
 

@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { Image } from "imagescript";
+import { Animation, Image } from "imagescript";
 import { describe, expect, it } from "vitest";
 import { WorkerApp } from "../src/app";
 import { createDefaultCommandRegistry } from "../src/commands/registry";
@@ -9,7 +9,11 @@ import { SlackRequestVerifier } from "../src/slack/verifier";
 
 interface SlackMockState {
   readonly uploadUrlBodies: string[];
-  readonly completePayloads: { readonly channel_id: string; readonly files: unknown }[];
+  readonly completePayloads: {
+    readonly channel_id: string;
+    readonly files: unknown;
+    readonly initial_comment?: string;
+  }[];
   readonly responseUrlTexts: string[];
   uploadedBytes: Uint8Array | undefined;
 }
@@ -55,6 +59,7 @@ const createSlackMockFetch = (
       const payload = JSON.parse(String(init?.body ?? "{}")) as {
         channel_id: string;
         files: unknown;
+        initial_comment?: string;
       };
       state.completePayloads.push(payload);
       if (options.rejectChannelId && payload.channel_id === options.rejectChannelId) {
@@ -148,8 +153,8 @@ const createExecutionContextHarness = (): {
   };
 };
 
-describe("/si pomputin slash command", () => {
-  it("acknowledges immediately and uploads a bouncing GIF for an aliased workspace emoji", async () => {
+describe("/si emoji animation slash commands", () => {
+  it("acknowledges immediately and uploads a bouncing GIF for /si pomputin", async () => {
     const samplePng = await new Image(48, 64).fill(0xffcc00ff).encodePNG();
     const { fetchFn, state } = createSlackMockFetch({
       emojiMap: {
@@ -183,6 +188,47 @@ describe("/si pomputin slash command", () => {
     });
   });
 
+  it("acknowledges immediately and uploads a vince-approksimoitu GIF for /si vince", async () => {
+    const samplePng = await new Image(64, 48).fill(0x3366ffff).encodePNG();
+    const { fetchFn, state } = createSlackMockFetch({
+      emojiMap: {
+        spede: "https://emoji.slack-edge.com/T123/spede/hash.png",
+      },
+      imageBytes: samplePng,
+    });
+
+    const app = createTestApp(fetchFn);
+    const harness = createExecutionContextHarness();
+    const request = await createSignedCommandRequest({
+      command: "/si-dev",
+      text: "vince :spede:",
+    });
+
+    const response = await app.fetch(request, { ...env, DRY_RUN: "false" }, harness.ctx);
+    expect(response.status).toBe(200);
+    const ack = (await response.json()) as { response_type: string; text: string };
+    expect(ack.response_type).toBe("ephemeral");
+    expect(ack.text).toContain("vince-approksimoitua");
+    expect(ack.text).toContain(":spede:");
+
+    await harness.flush();
+
+    expect(state.uploadedBytes).toBeDefined();
+    if (state.uploadedBytes) {
+      const decoded = await Animation.decode(state.uploadedBytes);
+      expect(decoded.width).toBe(128);
+      expect(decoded.height).toBe(128);
+      expect(decoded.length).toBe(14);
+      expect(decoded.frames[0]?.duration).toBe(1200);
+    }
+    expect(state.uploadUrlBodies[0]).toContain("filename=spede_vince.gif");
+    expect(state.completePayloads[0]).toMatchObject({
+      channel_id: "C0000000DEV",
+      files: [{ id: "F999GIF", title: "Vince-approksimoitu spede" }],
+    });
+    expect(state.completePayloads[0]?.initial_comment).toContain("Vince-approksimoitu versio");
+  });
+
   it("falls back to DM upload when the bot is not in the invoking channel", async () => {
     const samplePng = await new Image(40, 40).fill(0x22cc88ff).encodePNG();
     const { fetchFn, state } = createSlackMockFetch({
@@ -207,22 +253,39 @@ describe("/si pomputin slash command", () => {
     expect(state.responseUrlTexts[0]).toContain("yksityisviestillä");
   });
 
-  it("returns usage hint when emoji is omitted and reports unknown emojis via response_url", async () => {
+  it("returns usage hints, lists both effects in /si help, and reports unknown emojis via response_url", async () => {
     const { fetchFn, state } = createSlackMockFetch({ emojiMap: {} });
     const app = createTestApp(fetchFn);
 
-    const missingArgReq = await createSignedCommandRequest({
+    const helpReq = await createSignedCommandRequest({
+      command: "/si-dev",
+      text: "help",
+    });
+    const helpRes = await app.fetch(helpReq, { ...env, DRY_RUN: "false" });
+    const helpBody = (await helpRes.json()) as { text: string };
+    expect(helpBody.text).toContain("/si pomputin :emoji:");
+    expect(helpBody.text).toContain("/si vince :emoji:");
+
+    const missingPomputinReq = await createSignedCommandRequest({
       command: "/si-dev",
       text: "pomputin",
     });
-    const missingArgRes = await app.fetch(missingArgReq, { ...env, DRY_RUN: "false" });
-    const missingArgBody = (await missingArgRes.json()) as { text: string };
-    expect(missingArgBody.text).toContain("/si pomputin :emoji:");
+    const missingPomputinRes = await app.fetch(missingPomputinReq, { ...env, DRY_RUN: "false" });
+    const missingPomputinBody = (await missingPomputinRes.json()) as { text: string };
+    expect(missingPomputinBody.text).toContain("/si pomputin :emoji:");
+
+    const missingVinceReq = await createSignedCommandRequest({
+      command: "/si-dev",
+      text: "vince",
+    });
+    const missingVinceRes = await app.fetch(missingVinceReq, { ...env, DRY_RUN: "false" });
+    const missingVinceBody = (await missingVinceRes.json()) as { text: string };
+    expect(missingVinceBody.text).toContain("/si vince :emoji:");
 
     const harness = createExecutionContextHarness();
     const unknownReq = await createSignedCommandRequest({
       command: "/si-dev",
-      text: "pomputin :does_not_exist:",
+      text: "vince :does_not_exist:",
     });
     const unknownRes = await app.fetch(unknownReq, { ...env, DRY_RUN: "false" }, harness.ctx);
     expect(unknownRes.status).toBe(200);

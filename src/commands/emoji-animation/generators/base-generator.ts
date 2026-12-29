@@ -1,0 +1,98 @@
+import { type EncodedGifFrame, GifEncoder } from "../../../lib/gif/gif-encoder";
+import { PaletteQuantizer } from "../../../lib/gif/palette-quantizer";
+import { IndexedSpriteRenderer } from "../../../lib/image/indexed-sprite-renderer";
+import { OpaqueCropper } from "../../../lib/image/opaque-cropper";
+import type { RgbaImage } from "../../../lib/image/rgba-image";
+import { EmojiAnimationUserError } from "../errors";
+
+const MAX_SLACK_EMOJI_BYTES = 131_072;
+const ALPHA_THRESHOLD = 128;
+const PALETTE_COLOR_TIERS = [255, 127, 63] as const;
+
+export interface AnimationFrames {
+  /** Full-canvas palette index buffers (CANVAS_SIZE x CANVAS_SIZE). */
+  readonly frames: readonly Uint8Array[];
+  /** Playback order as indices into `frames`. */
+  readonly frameOrder: readonly number[];
+  /** Per-playback-frame delay in centiseconds, aligned with `frameOrder`. */
+  readonly frameDelaysCs: readonly number[];
+}
+
+/**
+ * Template for Slack-sized (128x128, <= 128 KB) animated emoji GIFs: crops the source to its
+ * opaque bounds, lets the subclass render frames, and steps down the palette size until the
+ * encoded GIF fits Slack's custom emoji limit.
+ */
+export abstract class BaseEmojiGifGenerator {
+  protected static readonly CANVAS_SIZE = 128;
+
+  private readonly encoder: GifEncoder;
+  private readonly cropper: OpaqueCropper;
+
+  public constructor() {
+    this.encoder = new GifEncoder();
+    this.cropper = new OpaqueCropper();
+  }
+
+  public generate(source: RgbaImage): Uint8Array {
+    const cropped = this.cropper.crop(source, ALPHA_THRESHOLD) ?? this.cropper.crop(source, 1);
+    if (cropped === null) {
+      throw new EmojiAnimationUserError("Emojin kuva on kokonaan läpinäkyvä.");
+    }
+
+    let smallestGif: Uint8Array | null = null;
+    for (const maxColors of PALETTE_COLOR_TIERS) {
+      const gifBytes = this.encodeWithPalette(cropped, maxColors);
+      if (smallestGif === null || gifBytes.byteLength < smallestGif.byteLength) {
+        smallestGif = gifBytes;
+      }
+      if (gifBytes.byteLength <= MAX_SLACK_EMOJI_BYTES) {
+        return gifBytes;
+      }
+    }
+
+    if (smallestGif === null) {
+      throw new Error("Failed to encode animated emoji GIF");
+    }
+    return smallestGif;
+  }
+
+  /** Renders every unique frame for the cropped (opaque-bounds) source image. */
+  protected abstract renderFrames(
+    cropped: RgbaImage,
+    renderer: IndexedSpriteRenderer,
+  ): AnimationFrames;
+
+  private encodeWithPalette(cropped: RgbaImage, maxColors: number): Uint8Array {
+    const size = BaseEmojiGifGenerator.CANVAS_SIZE;
+    const palette = new PaletteQuantizer(maxColors).quantize(cropped.data);
+    const minCodeSize = GifEncoder.minCodeSizeFor(palette.colorTableSize);
+    const renderer = new IndexedSpriteRenderer({
+      canvasSize: size,
+      palette,
+      alphaThreshold: ALPHA_THRESHOLD,
+    });
+    const animation = this.renderFrames(cropped, renderer);
+
+    const uniqueFrames: EncodedGifFrame[] = animation.frames.map((indices) => {
+      return {
+        left: 0,
+        top: 0,
+        width: size,
+        height: size,
+        lzwSubBlocks: this.encoder.encodeFrameLzw(indices, minCodeSize),
+      };
+    });
+
+    return this.encoder.assembleGif({
+      width: size,
+      height: size,
+      paletteRgb: palette.rgb,
+      colorTableSize: palette.colorTableSize,
+      transparentIndex: palette.transparentIndex,
+      uniqueFrames,
+      frameOrder: animation.frameOrder,
+      frameDelaysCs: animation.frameDelaysCs,
+    });
+  }
+}

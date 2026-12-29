@@ -17,9 +17,9 @@ interface GifAssembleOptions {
   readonly paletteRgb: Uint8Array;
   readonly colorTableSize: number;
   readonly transparentIndex: number;
-  readonly delayCs: number;
   readonly uniqueFrames: readonly EncodedGifFrame[];
   readonly frameOrder: readonly number[];
+  readonly frameDelaysCs: readonly number[];
 }
 
 interface BitStreamWriter {
@@ -43,6 +43,7 @@ export class GifEncoder {
   }
 
   public assembleGif(options: GifAssembleOptions): Uint8Array {
+    this.assertValidFrameDelays(options.frameOrder, options.frameDelaysCs);
     const minCodeSize = GifEncoder.minCodeSizeFor(options.colorTableSize);
     const headerAndPaletteSize = 13 + options.colorTableSize * 3 + 19;
     let framesByteLength = 0;
@@ -58,19 +59,13 @@ export class GifEncoder {
     const out = new Uint8Array(headerAndPaletteSize + framesByteLength + 1);
     let pos = this.writeHeaderAndPalette(out, options);
 
-    for (const frameIndex of options.frameOrder) {
+    for (const [orderIndex, frameIndex] of options.frameOrder.entries()) {
       const frame = options.uniqueFrames[frameIndex];
-      if (frame === undefined) {
+      const delayCs = options.frameDelaysCs[orderIndex];
+      if (frame === undefined || delayCs === undefined) {
         throw new Error(`Invalid GIF frame index: ${frameIndex}`);
       }
-      pos = this.writeFrameBlock(
-        out,
-        pos,
-        frame,
-        options.transparentIndex,
-        options.delayCs,
-        minCodeSize,
-      );
+      pos = this.writeFrameBlock(out, pos, frame, options.transparentIndex, delayCs, minCodeSize);
     }
 
     out[pos] = 0x3b;
@@ -120,6 +115,22 @@ export class GifEncoder {
     writer.emit(prefix, codeSize);
     writer.emit(eoiCode, codeSize);
     return writer.finish();
+  }
+
+  private assertValidFrameDelays(
+    frameOrder: readonly number[],
+    frameDelaysCs: readonly number[],
+  ): void {
+    if (frameDelaysCs.length !== frameOrder.length) {
+      throw new Error(
+        `GIF frame delay count (${frameDelaysCs.length}) must match frame count (${frameOrder.length})`,
+      );
+    }
+    for (const delayCs of frameDelaysCs) {
+      if (!Number.isInteger(delayCs) || delayCs < 0 || delayCs > 0xffff) {
+        throw new Error(`Invalid GIF frame delay: ${delayCs}`);
+      }
+    }
   }
 
   private findOrInsert(key: number, nextCode: number): number {

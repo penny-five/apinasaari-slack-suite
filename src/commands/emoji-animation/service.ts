@@ -1,34 +1,36 @@
 import { formatErrorMessage } from "../../lib/error";
 import { SlackApiError } from "../../slack/errors";
 import type { CommandContext } from "../types";
-import { BounceGenerator } from "./bounce-generator";
+import type { EmojiAnimationEffect } from "./effects";
 import { EmojiResolver } from "./emoji-resolver";
-import { PomputinUserError } from "./errors";
+import { EmojiAnimationUserError } from "./errors";
 import { ImageDecoder } from "./image-decoder";
 
 const CHANNEL_FALLBACK_ERRORS = new Set(["not_in_channel", "channel_not_found"]);
 
-export class PomputinService {
+export class EmojiAnimationService {
   private readonly decoder: ImageDecoder;
-  private readonly generator: BounceGenerator;
 
   public constructor() {
     this.decoder = new ImageDecoder();
-    this.generator = new BounceGenerator();
   }
 
-  public async execute(ctx: CommandContext, emojiName: string): Promise<void> {
+  public async execute(
+    ctx: CommandContext,
+    effect: EmojiAnimationEffect,
+    emojiName: string,
+  ): Promise<void> {
     try {
       const emojiMap = await ctx.slack.listCustomEmojis();
       const resolved = EmojiResolver.resolveUrl(emojiName, emojiMap);
       const resolver = new EmojiResolver(ctx.fetchFn);
       const sourceBytes = await resolver.fetchImageBytes(resolved.url);
       const rgbaImage = await this.decoder.decode(sourceBytes);
-      const gifBytes = this.generator.generate(rgbaImage);
+      const gifBytes = effect.generator.generate(rgbaImage);
 
-      await this.deliverGif(ctx, emojiName, gifBytes);
+      await this.deliverGif(ctx, effect, emojiName, gifBytes);
     } catch (error) {
-      await this.reportFailure(ctx, emojiName, error);
+      await this.reportFailure(ctx, effect, emojiName, error);
     }
   }
 
@@ -38,12 +40,14 @@ export class PomputinService {
 
   private async deliverGif(
     ctx: CommandContext,
+    effect: EmojiAnimationEffect,
     emojiName: string,
     gifBytes: Uint8Array,
   ): Promise<void> {
-    const filename = `${emojiName}_pomppu.gif`;
-    const title = `Pomppiva ${emojiName}`;
-    const initialComment = `Pomppiva versio emojista \`:${emojiName}:\` (<@${ctx.payload.user_id}>). Voit ladata GIF-tiedoston ja lisätä sen emojiksi.`;
+    const filename = `${emojiName}_${effect.filenameSuffix}.gif`;
+    const title = `${effect.titleAdjective} ${emojiName}`;
+    const versionText = `${effect.titleAdjective} versio emojista \`:${emojiName}:\``;
+    const downloadHint = "Voit ladata GIF-tiedoston ja lisätä sen emojiksi.";
 
     try {
       await ctx.slack.uploadFile({
@@ -52,7 +56,7 @@ export class PomputinService {
         title,
         contentType: "image/gif",
         bytes: gifBytes,
-        initialComment,
+        initialComment: `${versionText} (<@${ctx.payload.user_id}>). ${downloadHint}`,
       });
     } catch (error) {
       if (!this.isChannelFallbackError(error)) {
@@ -66,32 +70,42 @@ export class PomputinService {
         title,
         contentType: "image/gif",
         bytes: gifBytes,
-        initialComment: `Pomppiva versio emojista \`:${emojiName}:\`. Voit ladata GIF-tiedoston ja lisätä sen emojiksi.`,
+        initialComment: `${versionText}. ${downloadHint}`,
       });
 
       await ctx.slack.respondToUrl(ctx.payload.response_url, {
         response_type: "ephemeral",
-        text: `Botti ei ole tällä kanavalla, joten pomppiva GIF emojista \`:${emojiName}:\` lähetettiin sinulle yksityisviestillä. Kutsu botti kanavalle komennolla \`/invite @SI-daddari\`, jos haluat tiedostot suoraan tälle kanavalle.`,
+        text: `Botti ei ole tällä kanavalla, joten ${effect.adjective} GIF emojista \`:${emojiName}:\` lähetettiin sinulle yksityisviestillä. Kutsu botti kanavalle komennolla \`/invite @SI-daddari\`, jos haluat tiedostot suoraan tälle kanavalle.`,
       });
     }
   }
 
   private async reportFailure(
     ctx: CommandContext,
+    effect: EmojiAnimationEffect,
     emojiName: string,
     error: unknown,
   ): Promise<void> {
-    if (error instanceof PomputinUserError) {
-      ctx.logger.info({ emojiName, reason: error.message }, "pomputin.user_error");
+    if (error instanceof EmojiAnimationUserError) {
+      ctx.logger.info(
+        { effect: effect.subcommand, emojiName, reason: error.message },
+        "emoji_animation.user_error",
+      );
       await this.safeRespondEphemeral(ctx, error.message);
       return;
     }
 
-    ctx.logger.error({ emojiName, err: error }, "pomputin.failed");
-    const detail = error instanceof SlackApiError ? ` (${error.errorCode})` : "";
+    ctx.logger.error(
+      { effect: effect.subcommand, emojiName, err: error },
+      "emoji_animation.failed",
+    );
+    let detail = "";
+    if (error instanceof SlackApiError) {
+      detail = ` (${error.errorCode})`;
+    }
     await this.safeRespondEphemeral(
       ctx,
-      `Pomputuksen luonti emojille \`:${emojiName}:\` epäonnistui${detail}. Yritä hetken päästä uudelleen.`,
+      `${effect.failureSubject} emojille \`:${emojiName}:\` epäonnistui${detail}. Yritä hetken päästä uudelleen.`,
     );
   }
 
@@ -104,7 +118,7 @@ export class PomputinService {
     } catch (responseError) {
       ctx.logger.error(
         { errorMessage: formatErrorMessage(responseError) },
-        "pomputin.response_url_failed",
+        "emoji_animation.response_url_failed",
       );
     }
   }

@@ -1,4 +1,4 @@
-import { PomputinUserError } from "./errors";
+import { EmojiAnimationUserError } from "./errors";
 
 const ALIAS_PREFIX = "alias:";
 const MAX_ALIAS_DEPTH = 10;
@@ -27,8 +27,8 @@ export class EmojiResolver {
     const normalized = withoutColons.trim().normalize("NFC").toLowerCase();
 
     if (normalized.length === 0 || !VALID_EMOJI_NAME_PATTERN.test(normalized)) {
-      throw new PomputinUserError(
-        "Anna kelvollinen `#apinasaari`-emojin nimi, esim. `/si pomputin :varhasormi:`.",
+      throw new EmojiAnimationUserError(
+        "Anna kelvollinen `#apinasaari`-emojin nimi, esim. `:varhasormi:`.",
       );
     }
 
@@ -44,13 +44,13 @@ export class EmojiResolver {
 
     for (let depth = 0; depth < MAX_ALIAS_DEPTH; depth += 1) {
       if (visited.has(current)) {
-        throw new PomputinUserError(`Emoji \`:${emojiName}:\` sisältää alias-silmukan.`);
+        throw new EmojiAnimationUserError(`Emoji \`:${emojiName}:\` sisältää alias-silmukan.`);
       }
       visited.add(current);
 
       const entry = EmojiResolver.lookupEmojiEntry(current, emojiMap);
       if (entry === undefined) {
-        throw new PomputinUserError(
+        throw new EmojiAnimationUserError(
           `Emojia \`:${emojiName}:\` ei löytynyt tästä Slack-työtilasta. Vain työtilaan lisätyt omat emojit ovat tuettuja.`,
         );
       }
@@ -65,7 +65,7 @@ export class EmojiResolver {
       current = entry.slice(ALIAS_PREFIX.length).trim().normalize("NFC").toLowerCase();
     }
 
-    throw new PomputinUserError(`Emoji \`:${emojiName}:\` alias-ketju on liian pitkä.`);
+    throw new EmojiAnimationUserError(`Emoji \`:${emojiName}:\` alias-ketju on liian pitkä.`);
   }
 
   public async fetchImageBytes(url: string): Promise<Uint8Array> {
@@ -93,11 +93,11 @@ export class EmojiResolver {
     try {
       parsed = new URL(rawUrl);
     } catch {
-      throw new PomputinUserError("Emojin kuvaosoite on virheellinen.");
+      throw new EmojiAnimationUserError("Emojin kuvaosoite on virheellinen.");
     }
 
     if (parsed.protocol !== "https:" || !EmojiResolver.isAllowedEmojiHost(parsed.hostname)) {
-      throw new PomputinUserError("Emojin kuvaosoitetta ei voitu vahvistaa.");
+      throw new EmojiAnimationUserError("Emojin kuvaosoitetta ei voitu vahvistaa.");
     }
 
     return parsed.toString();
@@ -111,16 +111,16 @@ export class EmojiResolver {
     if (contentLengthHeader !== null) {
       const declaredLength = Number(contentLengthHeader);
       if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-        throw new PomputinUserError("Emojin lähdekuva on liian suuri käsiteltäväksi.");
+        throw new EmojiAnimationUserError("Emojin lähdekuva on liian suuri käsiteltäväksi.");
       }
     }
 
     const buffer = await response.arrayBuffer();
     if (buffer.byteLength === 0) {
-      throw new PomputinUserError("Emojin lähdekuva oli tyhjä.");
+      throw new EmojiAnimationUserError("Emojin lähdekuva oli tyhjä.");
     }
     if (buffer.byteLength > maxBytes) {
-      throw new PomputinUserError("Emojin lähdekuva on liian suuri käsiteltäväksi.");
+      throw new EmojiAnimationUserError("Emojin lähdekuva on liian suuri käsiteltäväksi.");
     }
 
     return new Uint8Array(buffer);

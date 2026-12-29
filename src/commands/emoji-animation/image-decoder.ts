@@ -1,13 +1,8 @@
 import { Image, LimitError } from "imagescript";
-import { PomputinUserError } from "./errors";
+import type { RgbaImage } from "../../lib/image/rgba-image";
+import { EmojiAnimationUserError } from "./errors";
 
 const DEFAULT_MAX_DIMENSION = 2048;
-
-export interface RgbaImage {
-  readonly width: number;
-  readonly height: number;
-  readonly data: Uint8Array;
-}
 
 export class ImageDecoder {
   private readonly maxDimension: number;
@@ -24,11 +19,13 @@ export class ImageDecoder {
       });
     } catch (error) {
       if (error instanceof LimitError) {
-        throw new PomputinUserError(
+        throw new EmojiAnimationUserError(
           `Emojin kuva ylittää tuetun enimmäiskoon (${this.maxDimension}×${this.maxDimension}).`,
         );
       }
-      throw new PomputinUserError("Emojin kuvaformaatti ei ole tuettu tai kuva on vioittunut.");
+      throw new EmojiAnimationUserError(
+        "Emojin kuvaformaatti ei ole tuettu tai kuva on vioittunut.",
+      );
     }
 
     if (
@@ -37,7 +34,7 @@ export class ImageDecoder {
       decoded.width > this.maxDimension ||
       decoded.height > this.maxDimension
     ) {
-      throw new PomputinUserError(
+      throw new EmojiAnimationUserError(
         `Emojin kuvan mitat (${decoded.width}×${decoded.height}) ylittävät tuetun enimmäiskoon (${this.maxDimension}×${this.maxDimension}).`,
       );
     }
