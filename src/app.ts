@@ -24,62 +24,6 @@ const slackInteractionPayloadSchema = z.object({
   type: z.string().min(1),
 });
 
-const parseFormEncoded = (rawBody: string): Record<string, string> => {
-  const params = new URLSearchParams(rawBody);
-  const result: Record<string, string> = {};
-  for (const [key, value] of params.entries()) {
-    result[key] = value;
-  }
-  return result;
-};
-
-const createRequestLogger = (env: WorkerEnv, route: string): AppLogger => {
-  const config = parseRuntimeConfig(env);
-  return createLogger({
-    level: config.logLevel,
-    bindings: {
-      component: "worker-app",
-      env: config.appEnv,
-      route,
-    },
-  });
-};
-
-const parseSeedQuery = (seedParam: string | undefined): boolean | null => {
-  if (seedParam === undefined || seedParam === "false") {
-    return false;
-  }
-  if (seedParam === "true") {
-    return true;
-  }
-  return null;
-};
-
-const handleSlackInteraction = (c: AppContext): Response => {
-  const logger = createRequestLogger(c.env, "/slack/interactions");
-  const rawBody = c.get("slackRawBody");
-  const rawPayload = new URLSearchParams(rawBody).get("payload");
-
-  if (!rawPayload) {
-    return c.json({ error: "Missing interaction payload" }, 400);
-  }
-
-  let jsonPayload: unknown;
-  try {
-    jsonPayload = JSON.parse(rawPayload);
-  } catch {
-    return c.json({ error: "Malformed JSON interaction payload" }, 400);
-  }
-
-  const parsed = slackInteractionPayloadSchema.safeParse(jsonPayload);
-  if (!parsed.success) {
-    return c.json({ error: "Invalid interaction payload" }, 400);
-  }
-
-  logger.info({ type: parsed.data.type }, "slack.interaction.received");
-  return c.body(null, 200);
-};
-
 interface WorkerAppDependencies {
   readonly jobRegistry: JobRegistry;
   readonly commandRegistry: CommandRegistry;
@@ -109,6 +53,62 @@ export class WorkerApp {
     this.registerRoutes();
   }
 
+  private parseFormEncoded(rawBody: string): Record<string, string> {
+    const params = new URLSearchParams(rawBody);
+    const result: Record<string, string> = {};
+    for (const [key, value] of params.entries()) {
+      result[key] = value;
+    }
+    return result;
+  }
+
+  private createRequestLogger(env: WorkerEnv, route: string): AppLogger {
+    const config = parseRuntimeConfig(env);
+    return createLogger({
+      level: config.logLevel,
+      bindings: {
+        component: "worker-app",
+        env: config.appEnv,
+        route,
+      },
+    });
+  }
+
+  private parseSeedQuery(seedParam: string | undefined): boolean | null {
+    if (seedParam === undefined || seedParam === "false") {
+      return false;
+    }
+    if (seedParam === "true") {
+      return true;
+    }
+    return null;
+  }
+
+  private handleSlackInteraction(c: AppContext): Response {
+    const logger = this.createRequestLogger(c.env, "/slack/interactions");
+    const rawBody = c.get("slackRawBody");
+    const rawPayload = new URLSearchParams(rawBody).get("payload");
+
+    if (!rawPayload) {
+      return c.json({ error: "Missing interaction payload" }, 400);
+    }
+
+    let jsonPayload: unknown;
+    try {
+      jsonPayload = JSON.parse(rawPayload);
+    } catch {
+      return c.json({ error: "Malformed JSON interaction payload" }, 400);
+    }
+
+    const parsed = slackInteractionPayloadSchema.safeParse(jsonPayload);
+    if (!parsed.success) {
+      return c.json({ error: "Invalid interaction payload" }, 400);
+    }
+
+    logger.info({ type: parsed.data.type }, "slack.interaction.received");
+    return c.body(null, 200);
+  }
+
   private registerRoutes(): void {
     this.handler.onError((error, c) => {
       const logger = createLogger({
@@ -122,13 +122,15 @@ export class WorkerApp {
     this.handler.get("/health", (c) => this.handleHealth(c));
     this.handler.post(
       "/slack/commands",
-      (c, next) => createSlackSignatureMiddleware(createRequestLogger(c.env, c.req.path))(c, next),
+      (c, next) =>
+        createSlackSignatureMiddleware(this.createRequestLogger(c.env, c.req.path))(c, next),
       (c) => this.handleSlackCommand(c),
     );
     this.handler.post(
       "/slack/interactions",
-      (c, next) => createSlackSignatureMiddleware(createRequestLogger(c.env, c.req.path))(c, next),
-      (c) => handleSlackInteraction(c),
+      (c, next) =>
+        createSlackSignatureMiddleware(this.createRequestLogger(c.env, c.req.path))(c, next),
+      (c) => this.handleSlackInteraction(c),
     );
     this.handler.post("/dev/jobs/:id", (c) => this.handleDevJobTrigger(c));
   }
@@ -146,9 +148,9 @@ export class WorkerApp {
 
   private async handleSlackCommand(c: AppContext): Promise<Response> {
     const config = parseRuntimeConfig(c.env);
-    const logger = createRequestLogger(c.env, "/slack/commands");
+    const logger = this.createRequestLogger(c.env, "/slack/commands");
     const rawBody = c.get("slackRawBody");
-    const parsed = slackSlashCommandSchema.safeParse(parseFormEncoded(rawBody));
+    const parsed = slackSlashCommandSchema.safeParse(this.parseFormEncoded(rawBody));
 
     if (!parsed.success) {
       return c.json({ error: "Invalid Slack command payload" }, 400);
@@ -207,12 +209,12 @@ export class WorkerApp {
       return c.json({ error: `Unknown job: ${jobId}` }, 404);
     }
 
-    const seed = parseSeedQuery(c.req.query("seed"));
+    const seed = this.parseSeedQuery(c.req.query("seed"));
     if (seed === null) {
       return c.json({ error: "Query parameter 'seed' must be 'true' or 'false'" }, 400);
     }
 
-    const logger = createRequestLogger(c.env, "/dev/jobs/:id");
+    const logger = this.createRequestLogger(c.env, "/dev/jobs/:id");
     const db = createDb(c.env.DB);
     const slack = new SlackClient({
       botToken: config.slack.botToken,

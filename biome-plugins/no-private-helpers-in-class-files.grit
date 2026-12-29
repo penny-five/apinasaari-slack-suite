@@ -1,0 +1,31 @@
+engine biome(1.0)
+language js(typescript)
+
+or {
+  JsVariableStatement(
+    declaration = JsVariableDeclaration(
+      declarators = contains JsVariableDeclarator(
+        initializer = JsInitializerClause(
+          expression = or {
+            JsArrowFunctionExpression(),
+            JsFunctionExpression()
+          }
+        )
+      )
+    )
+  ) as $decl,
+  JsFunctionDeclaration() as $decl
+} where {
+  $decl <: within JsModule() as $mod,
+  $mod <: contains JsClassDeclaration(),
+  $decl <: not within JsExport(),
+  $decl <: not within JsClassDeclaration(),
+  $decl <: not within JsArrowFunctionExpression(),
+  $decl <: not within JsFunctionExpression(),
+  $decl <: not within JsFunctionDeclaration(),
+  register_diagnostic(
+    span = $decl,
+    message = "Move module-private helper function into the class as a private method.",
+    severity = "error"
+  )
+}

@@ -11,69 +11,6 @@ interface ResolvedEmoji {
   readonly url: string;
 }
 
-const isAllowedEmojiHost = (hostname: string): boolean => {
-  const lower = hostname.toLowerCase();
-  for (const suffix of ALLOWED_EMOJI_HOST_SUFFIXES) {
-    if (lower.endsWith(suffix) || lower === suffix.slice(1)) {
-      return true;
-    }
-  }
-  return false;
-};
-
-const assertValidEmojiUrl = (rawUrl: string): string => {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new PomputinUserError("Emojin kuvaosoite on virheellinen.");
-  }
-
-  if (parsed.protocol !== "https:" || !isAllowedEmojiHost(parsed.hostname)) {
-    throw new PomputinUserError("Emojin kuvaosoitetta ei voitu vahvistaa.");
-  }
-
-  return parsed.toString();
-};
-
-const readBodyWithLimit = async (response: Response, maxBytes: number): Promise<Uint8Array> => {
-  const contentLengthHeader = response.headers.get("content-length");
-  if (contentLengthHeader !== null) {
-    const declaredLength = Number(contentLengthHeader);
-    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-      throw new PomputinUserError("Emojin lähdekuva on liian suuri käsiteltäväksi.");
-    }
-  }
-
-  const buffer = await response.arrayBuffer();
-  if (buffer.byteLength === 0) {
-    throw new PomputinUserError("Emojin lähdekuva oli tyhjä.");
-  }
-  if (buffer.byteLength > maxBytes) {
-    throw new PomputinUserError("Emojin lähdekuva on liian suuri käsiteltäväksi.");
-  }
-
-  return new Uint8Array(buffer);
-};
-
-const lookupEmojiEntry = (
-  emojiName: string,
-  emojiMap: Readonly<Record<string, string>>,
-): string | undefined => {
-  const direct = emojiMap[emojiName];
-  if (direct !== undefined) {
-    return direct;
-  }
-
-  for (const [key, value] of Object.entries(emojiMap)) {
-    if (key.normalize("NFC").toLowerCase() === emojiName) {
-      return value;
-    }
-  }
-
-  return undefined;
-};
-
 export class EmojiResolver {
   private readonly fetchFn: typeof fetch;
 
@@ -111,7 +48,7 @@ export class EmojiResolver {
       }
       visited.add(current);
 
-      const entry = lookupEmojiEntry(current, emojiMap);
+      const entry = EmojiResolver.lookupEmojiEntry(current, emojiMap);
       if (entry === undefined) {
         throw new PomputinUserError(
           `Emojia \`:${emojiName}:\` ei löytynyt tästä Slack-työtilasta. Vain työtilaan lisätyt omat emojit ovat tuettuja.`,
@@ -121,7 +58,7 @@ export class EmojiResolver {
       if (!entry.startsWith(ALIAS_PREFIX)) {
         return {
           resolvedName: current,
-          url: assertValidEmojiUrl(entry),
+          url: EmojiResolver.assertValidEmojiUrl(entry),
         };
       }
 
@@ -132,12 +69,78 @@ export class EmojiResolver {
   }
 
   public async fetchImageBytes(url: string): Promise<Uint8Array> {
-    const safeUrl = assertValidEmojiUrl(url);
+    const safeUrl = EmojiResolver.assertValidEmojiUrl(url);
     const response = await this.fetchFn(safeUrl, { method: "GET" });
     if (!response.ok) {
       throw new Error(`Emoji image fetch failed with HTTP ${response.status}`);
     }
 
-    return readBodyWithLimit(response, MAX_IMAGE_BYTES);
+    return EmojiResolver.readBodyWithLimit(response, MAX_IMAGE_BYTES);
+  }
+
+  private static isAllowedEmojiHost(hostname: string): boolean {
+    const lower = hostname.toLowerCase();
+    for (const suffix of ALLOWED_EMOJI_HOST_SUFFIXES) {
+      if (lower.endsWith(suffix) || lower === suffix.slice(1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static assertValidEmojiUrl(rawUrl: string): string {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      throw new PomputinUserError("Emojin kuvaosoite on virheellinen.");
+    }
+
+    if (parsed.protocol !== "https:" || !EmojiResolver.isAllowedEmojiHost(parsed.hostname)) {
+      throw new PomputinUserError("Emojin kuvaosoitetta ei voitu vahvistaa.");
+    }
+
+    return parsed.toString();
+  }
+
+  private static async readBodyWithLimit(
+    response: Response,
+    maxBytes: number,
+  ): Promise<Uint8Array> {
+    const contentLengthHeader = response.headers.get("content-length");
+    if (contentLengthHeader !== null) {
+      const declaredLength = Number(contentLengthHeader);
+      if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+        throw new PomputinUserError("Emojin lähdekuva on liian suuri käsiteltäväksi.");
+      }
+    }
+
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength === 0) {
+      throw new PomputinUserError("Emojin lähdekuva oli tyhjä.");
+    }
+    if (buffer.byteLength > maxBytes) {
+      throw new PomputinUserError("Emojin lähdekuva on liian suuri käsiteltäväksi.");
+    }
+
+    return new Uint8Array(buffer);
+  }
+
+  private static lookupEmojiEntry(
+    emojiName: string,
+    emojiMap: Readonly<Record<string, string>>,
+  ): string | undefined {
+    const direct = emojiMap[emojiName];
+    if (direct !== undefined) {
+      return direct;
+    }
+
+    for (const [key, value] of Object.entries(emojiMap)) {
+      if (key.normalize("NFC").toLowerCase() === emojiName) {
+        return value;
+      }
+    }
+
+    return undefined;
   }
 }

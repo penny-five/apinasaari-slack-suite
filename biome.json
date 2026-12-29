@@ -8,6 +8,12 @@
   "files": {
     "includes": ["**", "!migrations", "!pnpm-lock.yaml"]
   },
+  "overrides": [
+    {
+      "includes": ["src/**/*.ts", "!src/**/*.spec.ts"],
+      "plugins": ["./biome-plugins/no-private-helpers-in-class-files.grit"]
+    }
+  ],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",
@@ -60,7 +66,7 @@
         "useExportType": "error",
         "useImportType": "error",
         "useReadonlyClassProperties": "error",
-        "useThisInClassMethods": "error"
+        "useThisInClassMethods": "off"
       }
     }
   },

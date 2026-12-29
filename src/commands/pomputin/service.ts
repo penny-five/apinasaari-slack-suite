@@ -8,10 +8,6 @@ import { ImageDecoder } from "./image-decoder";
 
 const CHANNEL_FALLBACK_ERRORS = new Set(["not_in_channel", "channel_not_found"]);
 
-const isChannelFallbackError = (error: unknown): boolean => {
-  return error instanceof SlackApiError && CHANNEL_FALLBACK_ERRORS.has(error.errorCode);
-};
-
 export class PomputinService {
   private readonly decoder: ImageDecoder;
   private readonly generator: BounceGenerator;
@@ -30,13 +26,17 @@ export class PomputinService {
       const rgbaImage = await this.decoder.decode(sourceBytes);
       const gifBytes = this.generator.generate(rgbaImage);
 
-      await PomputinService.deliverGif(ctx, emojiName, gifBytes);
+      await this.deliverGif(ctx, emojiName, gifBytes);
     } catch (error) {
-      await PomputinService.reportFailure(ctx, emojiName, error);
+      await this.reportFailure(ctx, emojiName, error);
     }
   }
 
-  private static async deliverGif(
+  private isChannelFallbackError(error: unknown): boolean {
+    return error instanceof SlackApiError && CHANNEL_FALLBACK_ERRORS.has(error.errorCode);
+  }
+
+  private async deliverGif(
     ctx: CommandContext,
     emojiName: string,
     gifBytes: Uint8Array,
@@ -55,7 +55,7 @@ export class PomputinService {
         initialComment,
       });
     } catch (error) {
-      if (!isChannelFallbackError(error)) {
+      if (!this.isChannelFallbackError(error)) {
         throw error;
       }
 
@@ -76,26 +76,26 @@ export class PomputinService {
     }
   }
 
-  private static async reportFailure(
+  private async reportFailure(
     ctx: CommandContext,
     emojiName: string,
     error: unknown,
   ): Promise<void> {
     if (error instanceof PomputinUserError) {
       ctx.logger.info({ emojiName, reason: error.message }, "pomputin.user_error");
-      await PomputinService.safeRespondEphemeral(ctx, error.message);
+      await this.safeRespondEphemeral(ctx, error.message);
       return;
     }
 
     ctx.logger.error({ emojiName, err: error }, "pomputin.failed");
     const detail = error instanceof SlackApiError ? ` (${error.errorCode})` : "";
-    await PomputinService.safeRespondEphemeral(
+    await this.safeRespondEphemeral(
       ctx,
       `Pomputuksen luonti emojille \`:${emojiName}:\` epäonnistui${detail}. Yritä hetken päästä uudelleen.`,
     );
   }
 
-  private static async safeRespondEphemeral(ctx: CommandContext, text: string): Promise<void> {
+  private async safeRespondEphemeral(ctx: CommandContext, text: string): Promise<void> {
     try {
       await ctx.slack.respondToUrl(ctx.payload.response_url, {
         response_type: "ephemeral",
