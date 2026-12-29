@@ -32,6 +32,12 @@ Canonical instructions for AI coding agents (Antigravity, Claude Code, Codex, et
 - **Database modularity:** Keep `src/db/schema.ts` limited to cross-cutting infrastructure tables (`job_runs`). Each bot or stateful command owns its own prefixed tables in its own module (`src/jobs/<bot>/schema.ts` or `src/commands/<cmd>/schema.ts`), re-exported from `src/db/schema.ts`.
 - **Channel routing (`CHANNELS` JSON binding):** In `dev`, `CHANNELS.default` may be used with optional per-bot overrides. In `prod`, `default` is forbidden and every bot must have an explicit channel ID.
 
+## User-Facing Copy Guidelines
+
+- **Language:** Write all bot-authored user-facing texts (slash command replies, help/usage text, error messages, file upload comments) in **Finnish**. Content fetched from external sources (e.g., game titles, descriptions, store metadata) may remain in its original language.
+- **Tone:** Polite, helpful, and professional.
+- **Punctuation & visual restraint:** Avoid exclamation marks (`!`) and avoid emojis in message copy.
+
 ## Commands
 
 ```bash
@@ -69,5 +75,5 @@ pnpm run db:generate      # Generate Drizzle SQL migrations into migrations/
 
 - **Trunk-based development:** Short-lived branches off `main`, squash-merged via PR.
 - **Conventional Commits:** Enforced locally via Lefthook + commitlint and in CI via semantic PR title check (`feat:`, `fix:`, `chore:`, `ci:`, `refactor:`, `test:`, `docs:`).
-- **Exact dependency pinning:** `.npmrc` sets `save-exact=true`; `pnpm-workspace.yaml` enforces 24h `minimumReleaseAge`, `blockExoticSubdeps`, and `strictDepBuilds`.
+- **Exact dependency pinning:** `pnpm-workspace.yaml` sets `saveExact: true`, `savePrefix: ""`, 24h `minimumReleaseAge`, `blockExoticSubdeps`, and `strictDepBuilds` (pnpm 12 ignores non-auth settings in `.npmrc`). Always pass `-E` when running `pnpm add` and verify `package.json` has no range prefixes (`^`, `~`, `*`, `>`, `<`).
 - Always run `pnpm run check`, `pnpm run build:dev`, and `pnpm run build:prod` before finishing a task.
