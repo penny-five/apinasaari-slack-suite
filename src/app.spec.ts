@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { WorkerApp } from "./app";
 import { createDefaultCommandRegistry } from "./commands/registry";
+import { createDefaultEventRegistry } from "./events/registry";
 import { createDefaultJobRegistry } from "./jobs/registry";
 import { nowInstant, toEpochSeconds } from "./lib/time";
 import { SlackRequestVerifier } from "./slack/verifier";
@@ -42,6 +43,7 @@ const createTestApp = () => {
   return new WorkerApp({
     jobRegistry,
     commandRegistry,
+    eventRegistry: createDefaultEventRegistry(),
     fetchFn: mockFetch,
   }).handler;
 };

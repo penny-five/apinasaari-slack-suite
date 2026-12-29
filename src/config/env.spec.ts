@@ -74,4 +74,20 @@ describe("Environment channel configuration", () => {
       });
     }).toThrow();
   });
+
+  it("validates RUNTIME.messageAnalysisEmoji and rejects colon-wrapped reaction names", () => {
+    const valid = parseRuntimeConfig(env);
+    expect(valid.messageAnalysisEmoji).toBe("si-daddari");
+
+    const baseRuntime = env.RUNTIME as Record<string, unknown>;
+    expect(() => {
+      return parseRuntimeConfig({
+        ...env,
+        RUNTIME: {
+          ...baseRuntime,
+          messageAnalysisEmoji: ":si-daddari:",
+        },
+      });
+    }).toThrow();
+  });
 });

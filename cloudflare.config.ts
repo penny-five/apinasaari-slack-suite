@@ -20,6 +20,7 @@ interface BaseEnvironmentSettings {
     readonly alertCooldownMs: number;
     readonly slackMaxDriftSeconds: number;
     readonly slackIconEmoji: string;
+    readonly messageAnalysisEmoji: string;
   };
 }
 
@@ -67,6 +68,7 @@ const ENVIRONMENTS: EnvironmentsConfig = {
       alertCooldownMs: 12 * 60 * 60 * 1000,
       slackMaxDriftSeconds: 300,
       slackIconEmoji: ":si-daddari:",
+      messageAnalysisEmoji: "si-daddari",
     },
   },
   prod: {
@@ -91,6 +93,7 @@ const ENVIRONMENTS: EnvironmentsConfig = {
       alertCooldownMs: 12 * 60 * 60 * 1000,
       slackMaxDriftSeconds: 300,
       slackIconEmoji: ":si-daddari:",
+      messageAnalysisEmoji: "si-daddari",
     },
   },
 };

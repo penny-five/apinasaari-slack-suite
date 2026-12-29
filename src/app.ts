@@ -4,6 +4,8 @@ import type { CommandRegistry } from "./commands/registry";
 import { slackSlashCommandSchema } from "./commands/types";
 import { parseRuntimeConfig, type WorkerEnv } from "./config/env";
 import { createDb } from "./db/client";
+import type { EventRegistry } from "./events/registry";
+import { slackEventEnvelopeSchema } from "./events/types";
 import type { JobRegistry } from "./jobs/registry";
 import { JobRunner } from "./jobs/runner";
 import { type AppLogger, createLogger } from "./lib/logger";
@@ -27,6 +29,7 @@ const slackInteractionPayloadSchema = z.object({
 interface WorkerAppDependencies {
   readonly jobRegistry: JobRegistry;
   readonly commandRegistry: CommandRegistry;
+  readonly eventRegistry: EventRegistry;
   readonly fetchFn: typeof fetch;
 }
 
@@ -38,11 +41,13 @@ export class WorkerApp {
 
   private readonly jobRegistry: JobRegistry;
   private readonly commandRegistry: CommandRegistry;
+  private readonly eventRegistry: EventRegistry;
   private readonly fetchFn: typeof fetch;
 
   public constructor(deps: WorkerAppDependencies) {
     this.jobRegistry = deps.jobRegistry;
     this.commandRegistry = deps.commandRegistry;
+    this.eventRegistry = deps.eventRegistry;
     this.fetchFn = deps.fetchFn;
 
     this.handler = new Hono<{
@@ -60,6 +65,17 @@ export class WorkerApp {
       result[key] = value;
     }
     return result;
+  }
+
+  private createSlackClient(env: WorkerEnv, logger: AppLogger): SlackClient {
+    const config = parseRuntimeConfig(env);
+    return new SlackClient({
+      botToken: config.slack.botToken,
+      iconEmoji: config.slack.iconEmoji,
+      dryRun: config.dryRun,
+      fetchFn: this.fetchFn,
+      logger,
+    });
   }
 
   private createRequestLogger(env: WorkerEnv, route: string): AppLogger {
@@ -132,6 +148,12 @@ export class WorkerApp {
         createSlackSignatureMiddleware(this.createRequestLogger(c.env, c.req.path))(c, next),
       (c) => this.handleSlackInteraction(c),
     );
+    this.handler.post(
+      "/slack/events",
+      (c, next) =>
+        createSlackSignatureMiddleware(this.createRequestLogger(c.env, c.req.path))(c, next),
+      (c) => this.handleSlackEvent(c),
+    );
     this.handler.post("/dev/jobs/:id", (c) => this.handleDevJobTrigger(c));
   }
 
@@ -157,22 +179,7 @@ export class WorkerApp {
     }
 
     const db = createDb(c.env.DB);
-    const slack = new SlackClient({
-      botToken: config.slack.botToken,
-      iconEmoji: config.slack.iconEmoji,
-      dryRun: config.dryRun,
-      fetchFn: this.fetchFn,
-      logger,
-    });
-
-    const waitUntil = (promise: Promise<unknown>): void => {
-      try {
-        c.executionCtx.waitUntil(promise);
-      } catch {
-        // Allows direct unit invocations without an ExecutionContext
-        void promise;
-      }
-    };
+    const slack = this.createSlackClient(c.env, logger);
 
     const response = await this.commandRegistry.dispatch({
       payload: parsed.data,
@@ -182,10 +189,63 @@ export class WorkerApp {
       config,
       fetchFn: this.fetchFn,
       logger,
-      waitUntil,
+      waitUntil: (promise) => this.scheduleBackground(c, promise),
     });
 
     return c.json(response);
+  }
+
+  private handleSlackEvent(c: AppContext): Response {
+    const config = parseRuntimeConfig(c.env);
+    const logger = this.createRequestLogger(c.env, "/slack/events");
+    const rawBody = c.get("slackRawBody");
+
+    let jsonPayload: unknown;
+    try {
+      jsonPayload = JSON.parse(rawBody);
+    } catch {
+      return c.json({ error: "Malformed JSON event payload" }, 400);
+    }
+
+    const parsed = slackEventEnvelopeSchema.safeParse(jsonPayload);
+    if (!parsed.success) {
+      return c.json({ error: "Invalid Slack event payload" }, 400);
+    }
+
+    if (parsed.data.type === "url_verification") {
+      return c.json({ challenge: parsed.data.challenge });
+    }
+
+    const retryNum = c.req.header("x-slack-retry-num");
+    if (retryNum !== undefined) {
+      logger.info({ retryNum, eventId: parsed.data.event_id }, "slack.event.retry_ignored");
+      return c.body(null, 200);
+    }
+
+    const db = createDb(c.env.DB);
+    const slack = this.createSlackClient(c.env, logger);
+
+    const dispatchPromise = this.eventRegistry.dispatch({
+      eventId: parsed.data.event_id,
+      event: parsed.data.event,
+      db,
+      ai: c.env.AI,
+      slack,
+      config,
+      logger,
+    });
+
+    this.scheduleBackground(c, dispatchPromise);
+    return c.body(null, 200);
+  }
+
+  private scheduleBackground(c: AppContext, promise: Promise<unknown>): void {
+    try {
+      c.executionCtx.waitUntil(promise);
+    } catch {
+      // Allows direct unit invocations without an ExecutionContext
+      void promise;
+    }
   }
 
   private async handleDevJobTrigger(c: AppContext): Promise<Response> {
@@ -217,13 +277,7 @@ export class WorkerApp {
 
     const logger = this.createRequestLogger(c.env, "/dev/jobs/:id");
     const db = createDb(c.env.DB);
-    const slack = new SlackClient({
-      botToken: config.slack.botToken,
-      iconEmoji: config.slack.iconEmoji,
-      dryRun: config.dryRun,
-      fetchFn: this.fetchFn,
-      logger,
-    });
+    const slack = this.createSlackClient(c.env, logger);
     const runner = new JobRunner({
       db,
       slack,

@@ -1,60 +1,21 @@
-import { z } from "zod";
 import { formatErrorMessage } from "../lib/error";
 import type { AppLogger } from "../lib/logger";
 import type { SlackCommandResponse, SlackMessagePayload } from "./blocks";
 import { SlackApiError } from "./errors";
-
-const slackApiResponseSchema = z.object({
-  ok: z.boolean(),
-  error: z.string().optional(),
-  ts: z.string().optional(),
-});
-
-const slackEmojiListResponseSchema = z.object({
-  ok: z.boolean(),
-  error: z.string().optional(),
-  emoji: z.record(z.string(), z.string()).optional(),
-});
-
-const slackConversationsOpenResponseSchema = z.object({
-  ok: z.boolean(),
-  error: z.string().optional(),
-  channel: z.object({ id: z.string().min(1) }).optional(),
-});
-
-const slackGetUploadUrlResponseSchema = z.object({
-  ok: z.boolean(),
-  error: z.string().optional(),
-  upload_url: z.url().optional(),
-  file_id: z.string().min(1).optional(),
-});
-
-interface SlackPostResult {
-  readonly ok: true;
-  readonly ts?: string;
-  readonly dryRun: boolean;
-}
-
-interface SlackFileUploadOptions {
-  readonly channelId: string;
-  readonly filename: string;
-  readonly title: string;
-  readonly contentType: string;
-  readonly bytes: Uint8Array;
-  readonly initialComment?: string;
-}
-
-interface CompleteUploadPayload {
-  readonly files: readonly [{ readonly id: string; readonly title: string }];
-  readonly channel_id: string;
-  readonly initial_comment?: string;
-}
-
-interface SlackFileUploadResult {
-  readonly ok: true;
-  readonly fileId?: string;
-  readonly dryRun: boolean;
-}
+import { SlackFileDownloader } from "./file-downloader";
+import { SlackFileUploader } from "./file-uploader";
+import {
+  type SlackDownloadedFile,
+  type SlackEphemeralPayload,
+  type SlackFetchedMessage,
+  type SlackFileUploadOptions,
+  type SlackFileUploadResult,
+  type SlackPostResult,
+  slackApiResponseSchema,
+  slackConversationsHistoryResponseSchema,
+  slackConversationsOpenResponseSchema,
+  slackEmojiListResponseSchema,
+} from "./schemas";
 
 interface SlackClientOptions {
   readonly botToken: string;
@@ -70,6 +31,8 @@ export class SlackClient {
   private readonly dryRun: boolean;
   private readonly fetchFn: typeof fetch;
   private readonly logger: AppLogger;
+  private readonly fileDownloader: SlackFileDownloader;
+  private readonly fileUploader: SlackFileUploader;
 
   public constructor(options: SlackClientOptions) {
     this.botToken = options.botToken;
@@ -77,6 +40,14 @@ export class SlackClient {
     this.dryRun = options.dryRun;
     this.fetchFn = options.fetchFn;
     this.logger = options.logger;
+    this.fileDownloader = new SlackFileDownloader({
+      botToken: options.botToken,
+      fetchFn: options.fetchFn,
+    });
+    this.fileUploader = new SlackFileUploader({
+      botToken: options.botToken,
+      fetchFn: options.fetchFn,
+    });
   }
 
   public async postMessage(payload: SlackMessagePayload): Promise<SlackPostResult> {
@@ -89,6 +60,7 @@ export class SlackClient {
       this.logger.info(
         {
           channel: bodyPayload.channel,
+          threadTs: bodyPayload.thread_ts,
           text: bodyPayload.text,
           username: bodyPayload.username,
           iconEmoji: bodyPayload.icon_emoji,
@@ -109,6 +81,59 @@ export class SlackClient {
       return { ok: true, ts: data.ts, dryRun: false };
     }
     return { ok: true, dryRun: false };
+  }
+
+  public async postEphemeral(payload: SlackEphemeralPayload): Promise<void> {
+    if (this.dryRun) {
+      this.logger.info(
+        { channel: payload.channel, user: payload.user, text: payload.text },
+        "slack.dry_run.post_ephemeral",
+      );
+      return;
+    }
+
+    const raw = await this.postSlackJson("chat.postEphemeral", payload);
+    const data = slackApiResponseSchema.parse(raw);
+    if (!data.ok) {
+      throw new SlackApiError("chat.postEphemeral", data.error ?? "unknown_error");
+    }
+  }
+
+  public async fetchMessage(
+    channelId: string,
+    messageTs: string,
+  ): Promise<SlackFetchedMessage | null> {
+    const params = new URLSearchParams({
+      channel: channelId,
+      latest: messageTs,
+      oldest: messageTs,
+      inclusive: "true",
+      limit: "1",
+    });
+
+    const response = await this.fetchFn(
+      `https://slack.com/api/conversations.history?${params.toString()}`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${this.botToken}` },
+      },
+    );
+
+    if (!response.ok) {
+      throw new Error(`Slack conversations.history HTTP ${response.status}`);
+    }
+
+    const data = slackConversationsHistoryResponseSchema.parse(await response.json());
+    if (!data.ok) {
+      throw new SlackApiError("conversations.history", data.error ?? "unknown_error");
+    }
+
+    const matched = data.messages?.find((message) => message.ts === messageTs);
+    return matched ?? null;
+  }
+
+  public async downloadPrivateFile(url: string, maxBytes: number): Promise<SlackDownloadedFile> {
+    return this.fileDownloader.download(url, maxBytes);
   }
 
   public async respondToUrl(responseUrl: string, payload: SlackCommandResponse): Promise<void> {
@@ -197,13 +222,7 @@ export class SlackClient {
       return { ok: true, dryRun: true };
     }
 
-    const { uploadUrl, fileId } = await this.requestUploadUrl(
-      options.filename,
-      options.bytes.byteLength,
-    );
-    await this.uploadBinary(uploadUrl, options.bytes, options.contentType);
-    await this.completeUpload(fileId, options);
-
+    const fileId = await this.fileUploader.upload(options);
     return { ok: true, fileId, dryRun: false };
   }
 
@@ -222,71 +241,5 @@ export class SlackClient {
     }
 
     return response.json();
-  }
-
-  private async requestUploadUrl(
-    filename: string,
-    byteLength: number,
-  ): Promise<{ readonly uploadUrl: string; readonly fileId: string }> {
-    const formBody = new URLSearchParams({
-      filename,
-      length: String(byteLength),
-    });
-
-    const response = await this.fetchFn("https://slack.com/api/files.getUploadURLExternal", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${this.botToken}`,
-        "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
-      },
-      body: formBody.toString(),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Slack files.getUploadURLExternal HTTP ${response.status}`);
-    }
-
-    const data = slackGetUploadUrlResponseSchema.parse(await response.json());
-    if (!data.ok || !data.upload_url || !data.file_id) {
-      throw new SlackApiError("files.getUploadURLExternal", data.error ?? "missing_upload_url");
-    }
-
-    return { uploadUrl: data.upload_url, fileId: data.file_id };
-  }
-
-  private async uploadBinary(
-    uploadUrl: string,
-    bytes: Uint8Array,
-    contentType: string,
-  ): Promise<void> {
-    const response = await this.fetchFn(uploadUrl, {
-      method: "POST",
-      headers: { "Content-Type": contentType },
-      body: bytes,
-    });
-
-    if (!response.ok) {
-      throw new Error(`Slack file binary upload HTTP ${response.status}`);
-    }
-  }
-
-  private async completeUpload(fileId: string, options: SlackFileUploadOptions): Promise<void> {
-    const payload: CompleteUploadPayload =
-      options.initialComment !== undefined
-        ? {
-            files: [{ id: fileId, title: options.title }],
-            channel_id: options.channelId,
-            initial_comment: options.initialComment,
-          }
-        : {
-            files: [{ id: fileId, title: options.title }],
-            channel_id: options.channelId,
-          };
-
-    const raw = await this.postSlackJson("files.completeUploadExternal", payload);
-    const data = slackApiResponseSchema.parse(raw);
-    if (!data.ok) {
-      throw new SlackApiError("files.completeUploadExternal", data.error ?? "unknown_error");
-    }
   }
 }

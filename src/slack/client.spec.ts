@@ -202,4 +202,71 @@ describe("SlackClient", () => {
       }),
     ).rejects.toBeInstanceOf(SlackApiError);
   });
+
+  it("fetches exact messages via conversations.history and posts thread/ephemeral replies", async () => {
+    const sentPayloads: Array<{ url: string; body?: unknown }> = [];
+    const fetchMock: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.startsWith("https://slack.com/api/conversations.history?")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            messages: [
+              {
+                ts: "1700000000.000500",
+                text: "Testiviesti",
+                files: [
+                  {
+                    id: "F1",
+                    mimetype: "image/png",
+                    thumb_1024: "https://files.slack.com/files-tmb/T1/img_1024.png",
+                  },
+                ],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      sentPayloads.push({ url, body: JSON.parse(String(init?.body ?? "{}")) });
+      return new Response(JSON.stringify({ ok: true, ts: "1700000000.000501" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const client = new SlackClient({
+      botToken: "xoxb-secret",
+      iconEmoji: ":si-daddari:",
+      dryRun: false,
+      fetchFn: fetchMock,
+      logger: createSilentLogger(),
+    });
+
+    const found = await client.fetchMessage("C123", "1700000000.000500");
+    expect(found?.text).toBe("Testiviesti");
+    expect(found?.files).toHaveLength(1);
+
+    const missing = await client.fetchMessage("C123", "1700000000.999999");
+    expect(missing).toBeNull();
+
+    await client.postMessage({
+      channel: "C123",
+      thread_ts: "1700000000.000500",
+      text: "Vastaus ketjuun",
+    });
+    await client.postEphemeral({
+      channel: "C123",
+      user: "U123",
+      text: "Virheilmoitus",
+    });
+
+    expect(sentPayloads).toHaveLength(2);
+    expect(sentPayloads[0]?.body).toMatchObject({
+      channel: "C123",
+      thread_ts: "1700000000.000500",
+    });
+    expect(sentPayloads[1]?.url).toBe("https://slack.com/api/chat.postEphemeral");
+  });
 });

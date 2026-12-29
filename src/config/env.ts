@@ -16,6 +16,9 @@ export interface WorkerEnv {
 }
 
 const nonEmptyString = z.string().trim().min(1);
+const slackReactionName = nonEmptyString.refine((value) => !value.includes(":"), {
+  message: "Slack reaction name must not contain colons (use 'si-daddari', not ':si-daddari:')",
+});
 
 const sharedEnvFields = {
   LOCALE: z.object({
@@ -27,6 +30,7 @@ const sharedEnvFields = {
     alertCooldownMs: z.number().int().positive(),
     slackMaxDriftSeconds: z.number().int().positive(),
     slackIconEmoji: nonEmptyString,
+    messageAnalysisEmoji: slackReactionName,
   }),
   DRY_RUN: z.enum(["true", "false"]),
   SLACK_BOT_TOKEN: nonEmptyString,
@@ -82,6 +86,7 @@ export interface RuntimeConfig {
   readonly logLevel: AppLogLevel;
   readonly alertCooldownMs: number;
   readonly slackMaxDriftSeconds: number;
+  readonly messageAnalysisEmoji: string;
   readonly dryRun: boolean;
   readonly channels: {
     readonly gamepass: string;
@@ -140,6 +145,7 @@ export const parseRuntimeConfig = (env: WorkerEnv): RuntimeConfig => {
     logLevel: parsed.RUNTIME.logLevel,
     alertCooldownMs: parsed.RUNTIME.alertCooldownMs,
     slackMaxDriftSeconds: parsed.RUNTIME.slackMaxDriftSeconds,
+    messageAnalysisEmoji: parsed.RUNTIME.messageAnalysisEmoji,
     dryRun: parsed.DRY_RUN === "true",
     channels,
     slack: {
