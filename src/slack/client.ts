@@ -1,6 +1,10 @@
 import { formatErrorMessage } from "../lib/error";
 import type { AppLogger } from "../lib/logger";
-import type { SlackCommandResponse, SlackMessagePayload } from "./blocks";
+import type {
+  SlackCommandResponse,
+  SlackMessagePayload,
+  SlackMessageUpdatePayload,
+} from "./blocks";
 import { SlackApiError } from "./errors";
 import { SlackFileDownloader } from "./file-downloader";
 import { SlackFileUploader } from "./file-uploader";
@@ -74,16 +78,22 @@ export class SlackClient {
       return { ok: true, dryRun: true };
     }
 
-    const raw = await this.postSlackJson("chat.postMessage", bodyPayload);
-    const data = slackApiResponseSchema.parse(raw);
-    if (!data.ok) {
-      throw new SlackApiError("chat.postMessage", data.error ?? "unknown_error");
+    const data = await this.postSlackOk("chat.postMessage", bodyPayload);
+    return data.ts !== undefined
+      ? { ok: true, ts: data.ts, dryRun: false }
+      : { ok: true, dryRun: false };
+  }
+
+  public async updateMessage(payload: SlackMessageUpdatePayload): Promise<void> {
+    if (this.dryRun) {
+      this.logger.info(
+        { channel: payload.channel, ts: payload.ts, text: payload.text },
+        "slack.dry_run.update_message",
+      );
+      return;
     }
 
-    if (data.ts !== undefined) {
-      return { ok: true, ts: data.ts, dryRun: false };
-    }
-    return { ok: true, dryRun: false };
+    await this.postSlackOk("chat.update", payload);
   }
 
   public async postEphemeral(payload: SlackEphemeralPayload): Promise<void> {
@@ -95,11 +105,7 @@ export class SlackClient {
       return;
     }
 
-    const raw = await this.postSlackJson("chat.postEphemeral", payload);
-    const data = slackApiResponseSchema.parse(raw);
-    if (!data.ok) {
-      throw new SlackApiError("chat.postEphemeral", data.error ?? "unknown_error");
-    }
+    await this.postSlackOk("chat.postEphemeral", payload);
   }
 
   public async fetchMessage(
@@ -126,19 +132,11 @@ export class SlackClient {
       params.set("oldest", messageTs);
     }
 
-    const response = await this.fetchFn(
+    const raw = await this.getSlackJson(
+      "conversations.history",
       `https://slack.com/api/conversations.history?${params.toString()}`,
-      {
-        method: "GET",
-        headers: { Authorization: `Bearer ${this.botToken}` },
-      },
     );
-
-    if (!response.ok) {
-      throw new Error(`Slack conversations.history HTTP ${response.status}`);
-    }
-
-    const data = slackConversationsHistoryResponseSchema.parse(await response.json());
+    const data = slackConversationsHistoryResponseSchema.parse(raw);
     if (!data.ok) {
       throw new SlackApiError("conversations.history", data.error ?? "unknown_error");
     }
@@ -162,29 +160,19 @@ export class SlackClient {
   }
 
   public async getPermalink(channelId: string, messageTs: string): Promise<string | null> {
-    const params = new URLSearchParams({
-      channel: channelId,
-      message_ts: messageTs,
-    });
-
-    const response = await this.fetchFn(
-      `https://slack.com/api/chat.getPermalink?${params.toString()}`,
-      {
-        method: "GET",
-        headers: { Authorization: `Bearer ${this.botToken}` },
-      },
-    );
-
-    if (!response.ok) {
+    const params = new URLSearchParams({ channel: channelId, message_ts: messageTs });
+    try {
+      const raw = await this.getSlackJson(
+        "chat.getPermalink",
+        `https://slack.com/api/chat.getPermalink?${params.toString()}`,
+      );
+      const parsed = slackGetPermalinkResponseSchema.safeParse(raw);
+      return parsed.success && parsed.data.ok && parsed.data.permalink
+        ? parsed.data.permalink
+        : null;
+    } catch {
       return null;
     }
-
-    const parsed = slackGetPermalinkResponseSchema.safeParse(await response.json());
-    if (!parsed.success || !parsed.data.ok || !parsed.data.permalink) {
-      return null;
-    }
-
-    return parsed.data.permalink;
   }
 
   public async downloadPrivateFile(url: string, maxBytes: number): Promise<SlackDownloadedFile> {
@@ -194,11 +182,7 @@ export class SlackClient {
   public async respondToUrl(responseUrl: string, payload: SlackCommandResponse): Promise<void> {
     if (this.dryRun) {
       this.logger.info(
-        {
-          responseUrl,
-          text: payload.text,
-          blockCount: payload.blocks ? payload.blocks.length : 0,
-        },
+        { responseUrl, text: payload.text, blockCount: payload.blocks?.length ?? 0 },
         "slack.dry_run.response_url",
       );
       return;
@@ -209,7 +193,6 @@ export class SlackClient {
       headers: { "Content-Type": "application/json; charset=utf-8" },
       body: JSON.stringify(payload),
     });
-
     if (!response.ok) {
       throw new Error(`Slack response_url HTTP ${response.status}`);
     }
@@ -221,26 +204,15 @@ export class SlackClient {
     errorEvent: string,
   ): Promise<void> {
     try {
-      await this.respondToUrl(responseUrl, {
-        response_type: "ephemeral",
-        text,
-      });
+      await this.respondToUrl(responseUrl, { response_type: "ephemeral", text });
     } catch (error) {
       this.logger.error({ errorMessage: formatErrorMessage(error) }, errorEvent);
     }
   }
 
   public async listCustomEmojis(): Promise<Readonly<Record<string, string>>> {
-    const response = await this.fetchFn("https://slack.com/api/emoji.list", {
-      method: "GET",
-      headers: { Authorization: `Bearer ${this.botToken}` },
-    });
-
-    if (!response.ok) {
-      throw new Error(`Slack emoji.list HTTP ${response.status}`);
-    }
-
-    const data = slackEmojiListResponseSchema.parse(await response.json());
+    const raw = await this.getSlackJson("emoji.list", "https://slack.com/api/emoji.list");
+    const data = slackEmojiListResponseSchema.parse(raw);
     if (!data.ok) {
       throw new SlackApiError("emoji.list", data.error ?? "unknown_error");
     }
@@ -279,6 +251,29 @@ export class SlackClient {
 
     const fileId = await this.fileUploader.upload(options);
     return { ok: true, fileId, dryRun: false };
+  }
+
+  private async getSlackJson(method: string, url: string): Promise<unknown> {
+    const response = await this.fetchFn(url, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${this.botToken}` },
+    });
+    if (!response.ok) {
+      throw new Error(`Slack ${method} HTTP ${response.status}`);
+    }
+    return response.json();
+  }
+
+  private async postSlackOk(
+    method: string,
+    body: unknown,
+  ): Promise<{ readonly ok: boolean; readonly ts?: string | undefined }> {
+    const raw = await this.postSlackJson(method, body);
+    const data = slackApiResponseSchema.parse(raw);
+    if (!data.ok) {
+      throw new SlackApiError(method, data.error ?? "unknown_error");
+    }
+    return data;
   }
 
   private async postSlackJson(method: string, body: unknown): Promise<unknown> {

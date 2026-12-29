@@ -9,6 +9,8 @@ export interface EncodedGifFrame {
   readonly width: number;
   readonly height: number;
   readonly lzwSubBlocks: Uint8Array;
+  readonly localPaletteRgb?: Uint8Array;
+  readonly localColorTableSize?: number;
 }
 
 interface GifAssembleOptions {
@@ -53,7 +55,11 @@ export class GifEncoder {
       if (frame === undefined) {
         throw new Error(`Invalid GIF frame index: ${frameIndex}`);
       }
-      framesByteLength += 8 + 10 + 1 + frame.lzwSubBlocks.byteLength;
+      const localPaletteBytes =
+        frame.localPaletteRgb !== undefined && frame.localColorTableSize !== undefined
+          ? frame.localColorTableSize * 3
+          : 0;
+      framesByteLength += 8 + 10 + localPaletteBytes + 1 + frame.lzwSubBlocks.byteLength;
     }
 
     const out = new Uint8Array(headerAndPaletteSize + framesByteLength + 1);
@@ -253,8 +259,17 @@ export class GifEncoder {
     this.writeUint16LE(out, pos + 3, frame.top);
     this.writeUint16LE(out, pos + 5, frame.width);
     this.writeUint16LE(out, pos + 7, frame.height);
-    out[pos + 9] = 0x00;
-    pos += 10;
+    if (frame.localPaletteRgb !== undefined && frame.localColorTableSize !== undefined) {
+      const lctSizeField = Math.max(0, Math.round(Math.log2(frame.localColorTableSize)) - 1);
+      out[pos + 9] = 0x80 | (lctSizeField & 0x07);
+      pos += 10;
+      const paletteBytes = frame.localColorTableSize * 3;
+      out.set(frame.localPaletteRgb.subarray(0, paletteBytes), pos);
+      pos += paletteBytes;
+    } else {
+      out[pos + 9] = 0x00;
+      pos += 10;
+    }
 
     out[pos] = minCodeSize;
     pos += 1;

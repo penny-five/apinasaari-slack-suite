@@ -23,7 +23,7 @@ flowchart LR
 
   subgraph Worker["Cloudflare Worker (Hono + Drizzle)"]
     App["WorkerApp\nHMAC Verifier + Router"]
-    CmdReg["CommandRegistry\n/si (/dev-si): status, pomputin, vince, haiku"]
+    CmdReg["CommandRegistry\n/si (/dev-si): status, pomputin, vince, partytin, liipaistuminen, haiku, aanestys"]
     EventReg["EventRegistry\nreaction_added (:si-daddari:)"]
     Matcher["ScheduleMatcher\nEurope/Helsinki"]
     Runner["JobRunner\nRun history + Failure/Recovery alerts"]
@@ -41,6 +41,7 @@ flowchart LR
     GpTable[("gamepass_seen_games")]
     EpicTable[("epic_seen_offers")]
     MsgTable[("message_analysis_processed")]
+    PollTable[("poll_polls / poll_votes")]
   end
 
   subgraph External["Cloudflare AI, External APIs & Slack"]

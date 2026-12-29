@@ -1,5 +1,6 @@
 import { type Context, Hono } from "hono";
 import { z } from "zod";
+import { PollInteractionHandler } from "./commands/poll/interaction-handler";
 import type { CommandRegistry } from "./commands/registry";
 import { slackSlashCommandSchema } from "./commands/types";
 import { parseRuntimeConfig, type WorkerEnv } from "./config/env";
@@ -42,12 +43,14 @@ export class WorkerApp {
   private readonly jobRegistry: JobRegistry;
   private readonly commandRegistry: CommandRegistry;
   private readonly eventRegistry: EventRegistry;
+  private readonly pollInteractionHandler: PollInteractionHandler;
   private readonly fetchFn: typeof fetch;
 
   public constructor(deps: WorkerAppDependencies) {
     this.jobRegistry = deps.jobRegistry;
     this.commandRegistry = deps.commandRegistry;
     this.eventRegistry = deps.eventRegistry;
+    this.pollInteractionHandler = new PollInteractionHandler();
     this.fetchFn = deps.fetchFn;
 
     this.handler = new Hono<{
@@ -82,11 +85,7 @@ export class WorkerApp {
     const config = parseRuntimeConfig(env);
     return createLogger({
       level: config.logLevel,
-      bindings: {
-        component: "worker-app",
-        env: config.appEnv,
-        route,
-      },
+      bindings: { component: "worker-app", env: config.appEnv, route },
     });
   }
 
@@ -94,10 +93,7 @@ export class WorkerApp {
     if (seedParam === undefined || seedParam === "false") {
       return false;
     }
-    if (seedParam === "true") {
-      return true;
-    }
-    return null;
+    return seedParam === "true" ? true : null;
   }
 
   private handleSlackInteraction(c: AppContext): Response {
@@ -122,6 +118,11 @@ export class WorkerApp {
     }
 
     logger.info({ type: parsed.data.type }, "slack.interaction.received");
+
+    const db = createDb(c.env.DB);
+    const slack = this.createSlackClient(c.env, logger);
+    const jobPromise = this.pollInteractionHandler.handle({ db, slack, logger }, jsonPayload);
+    this.scheduleBackground(c, jobPromise);
     return c.body(null, 200);
   }
 
@@ -277,11 +278,9 @@ export class WorkerApp {
     }
 
     const logger = this.createRequestLogger(c.env, "/dev/jobs/:id");
-    const db = createDb(c.env.DB);
-    const slack = this.createSlackClient(c.env, logger);
     const runner = new JobRunner({
-      db,
-      slack,
+      db: createDb(c.env.DB),
+      slack: this.createSlackClient(c.env, logger),
       config,
       logger,
       fetchFn: this.fetchFn,

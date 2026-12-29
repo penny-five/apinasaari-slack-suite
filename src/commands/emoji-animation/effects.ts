@@ -1,5 +1,7 @@
 import type { BaseEmojiGifGenerator } from "./generators/base-generator";
 import { BounceGenerator } from "./generators/bounce-generator";
+import { IntensifyGenerator } from "./generators/intensify-generator";
+import { PartyGenerator } from "./generators/party-generator";
 import { VinceGenerator } from "./generators/vince-generator";
 
 export interface EmojiAnimationEffect {
@@ -43,5 +45,31 @@ export const createVinceEffect = (): EmojiAnimationEffect => {
     failureSubject: "Vince-approksimoidun version luonti",
     helpDescription:
       "luo vince-approksimoitu GIF-versio olemassa olevasta emojista (kaatuu Vince McMahonin tapaan)",
+  };
+};
+
+export const createPartytinEffect = (): EmojiAnimationEffect => {
+  return {
+    subcommand: "partytin",
+    generator: new PartyGenerator(),
+    filenameSuffix: "party",
+    titleAdjective: "Bilettävä",
+    adjective: "bilettävä",
+    adjectivePartitive: "bilettävää",
+    failureSubject: "Bileversion luonti",
+    helpDescription: "luo bilettävä sateenkaari-GIF-versio olemassa olevasta emojista",
+  };
+};
+
+export const createLiipaistuminenEffect = (): EmojiAnimationEffect => {
+  return {
+    subcommand: "liipaistuminen",
+    generator: new IntensifyGenerator(),
+    filenameSuffix: "liipaistunut",
+    titleAdjective: "Liipaistunut",
+    adjective: "liipaistunut",
+    adjectivePartitive: "liipaistunutta",
+    failureSubject: "Liipaistuneen version luonti",
+    helpDescription: "luo tärisevä GIF-versio olemassa olevasta emojista",
   };
 };

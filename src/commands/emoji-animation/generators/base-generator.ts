@@ -1,5 +1,5 @@
 import { type EncodedGifFrame, GifEncoder } from "../../../lib/gif/gif-encoder";
-import { PaletteQuantizer } from "../../../lib/gif/palette-quantizer";
+import { PaletteQuantizer, type QuantizedPalette } from "../../../lib/gif/palette-quantizer";
 import { IndexedSpriteRenderer } from "../../../lib/image/indexed-sprite-renderer";
 import { OpaqueCropper } from "../../../lib/image/opaque-cropper";
 import type { RgbaImage, RgbColor } from "../../../lib/image/rgba-image";
@@ -16,6 +16,8 @@ export interface AnimationFrames {
   readonly frameOrder: readonly number[];
   /** Per-playback-frame delay in centiseconds, aligned with `frameOrder`. */
   readonly frameDelaysCs: readonly number[];
+  /** Optional per-unique-frame local color tables (same colorTableSize as the global palette). */
+  readonly framePalettes?: readonly Uint8Array[];
 }
 
 /**
@@ -57,6 +59,34 @@ export abstract class BaseEmojiGifGenerator {
     return smallestGif;
   }
 
+  protected renderCenteredKeyframes(
+    cropped: RgbaImage,
+    renderer: IndexedSpriteRenderer,
+    maxSize: number,
+    keyframes: readonly {
+      readonly offsetX: number;
+      readonly offsetY: number;
+      readonly shearX: number;
+    }[],
+  ): Uint8Array[] {
+    const canvasSize = BaseEmojiGifGenerator.CANVAS_SIZE;
+    const fitScale = Math.min(maxSize / cropped.width, maxSize / cropped.height);
+    const width = Math.max(1, cropped.width * fitScale);
+    const height = Math.max(1, cropped.height * fitScale);
+    const centerLeft = (canvasSize - width) / 2;
+    const centerBottom = (canvasSize + height) / 2;
+
+    return keyframes.map((keyframe) => {
+      return renderer.render(cropped, {
+        bottomLeftX: centerLeft + keyframe.offsetX,
+        bottom: centerBottom + keyframe.offsetY,
+        width,
+        height,
+        topShiftX: keyframe.shearX,
+      });
+    });
+  }
+
   /** Optional extra solid colors to reserve in the GIF palette (e.g. a ground shadow). */
   protected getExtraPaletteColors(): readonly RgbColor[] {
     return [];
@@ -66,6 +96,7 @@ export abstract class BaseEmojiGifGenerator {
   protected abstract renderFrames(
     cropped: RgbaImage,
     renderer: IndexedSpriteRenderer,
+    palette: QuantizedPalette,
   ): AnimationFrames;
 
   private encodeWithPalette(cropped: RgbaImage, maxColors: number): Uint8Array {
@@ -80,16 +111,25 @@ export abstract class BaseEmojiGifGenerator {
       palette,
       alphaThreshold: ALPHA_THRESHOLD,
     });
-    const animation = this.renderFrames(cropped, renderer);
+    const animation = this.renderFrames(cropped, renderer, palette);
 
-    const uniqueFrames: EncodedGifFrame[] = animation.frames.map((indices) => {
-      return {
+    const uniqueFrames: EncodedGifFrame[] = animation.frames.map((indices, index) => {
+      const localPaletteRgb = animation.framePalettes?.[index];
+      const baseFrame: EncodedGifFrame = {
         left: 0,
         top: 0,
         width: size,
         height: size,
         lzwSubBlocks: this.encoder.encodeFrameLzw(indices, minCodeSize),
       };
+      if (localPaletteRgb !== undefined) {
+        return {
+          ...baseFrame,
+          localPaletteRgb,
+          localColorTableSize: palette.colorTableSize,
+        };
+      }
+      return baseFrame;
     });
 
     return this.encoder.assembleGif({

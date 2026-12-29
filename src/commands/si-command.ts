@@ -5,6 +5,8 @@ import { escapeSlackMrkdwn } from "../lib/text";
 import { contextBlock, type SlackCommandResponse, sectionBlock } from "../slack/blocks";
 import { BaseSlashCommand } from "./base-command";
 import {
+  createLiipaistuminenEffect,
+  createPartytinEffect,
   createPomputinEffect,
   createVinceEffect,
   type EmojiAnimationEffect,
@@ -14,24 +16,34 @@ import { EmojiAnimationUserError } from "./emoji-animation/errors";
 import { EmojiAnimationService } from "./emoji-animation/service";
 import { HaikuGenerator } from "./haiku/generator";
 import { HaikuService } from "./haiku/service";
+import { PollInputParser } from "./poll/parser";
+import { PollService } from "./poll/service";
 import type { CommandContext } from "./types";
 
 export class SiCommand extends BaseSlashCommand {
   public override readonly command = "/si";
-  public override readonly description =
-    "SI-daddari-komennot (status, pomputin, vince, haiku, help)";
+  public override readonly description = "SI-daddari-komennot (katso /si help)";
 
   private readonly jobRegistry: JobRegistry;
   private readonly emojiAnimationService: EmojiAnimationService;
   private readonly emojiAnimationEffects: readonly EmojiAnimationEffect[];
   private readonly haikuService: HaikuService;
+  private readonly pollParser: PollInputParser;
+  private readonly pollService: PollService;
 
   public constructor(jobRegistry: JobRegistry) {
     super();
     this.jobRegistry = jobRegistry;
     this.emojiAnimationService = new EmojiAnimationService();
-    this.emojiAnimationEffects = [createPomputinEffect(), createVinceEffect()];
+    this.emojiAnimationEffects = [
+      createPomputinEffect(),
+      createVinceEffect(),
+      createPartytinEffect(),
+      createLiipaistuminenEffect(),
+    ];
     this.haikuService = new HaikuService();
+    this.pollParser = new PollInputParser();
+    this.pollService = new PollService();
   }
 
   public override async handle(ctx: CommandContext): Promise<SlackCommandResponse> {
@@ -47,6 +59,11 @@ export class SiCommand extends BaseSlashCommand {
     if (subcommand === "haiku") {
       const rawSubject = firstToken ? trimmed.slice(firstToken.length) : "";
       return this.handleHaiku(ctx, rawSubject);
+    }
+
+    if (subcommand === "aanestys" || subcommand === "poll") {
+      const rawPollArgs = firstToken ? trimmed.slice(firstToken.length) : "";
+      return this.handlePoll(ctx, rawPollArgs);
     }
 
     const effect = this.emojiAnimationEffects.find((entry) => {
@@ -78,13 +95,31 @@ export class SiCommand extends BaseSlashCommand {
       "• `/si status` — näytä viimeisimmät ajastettujen bottien ajot",
       ...effectLines,
       "• `/si haiku <aihe>` — kirjoita suomenkielinen haikuruno annetusta aiheesta",
+      '• `/si aanestys "Kysymys" "Vaihtoehto 1" "Vaihtoehto 2"` — luo äänestys kanavalle (`--monivalinta`, `--anonyymi`)',
       "• `/si help` — näytä käytettävissä olevat komennot",
     ];
 
     return {
       response_type: "ephemeral",
-      text: `SI-daddari-komennot: \`/si status\`, ${effectCommands.join(", ")}, \`/si haiku <aihe>\`, \`/si help\``,
+      text: `SI-daddari-komennot: \`/si status\`, ${effectCommands.join(", ")}, \`/si haiku <aihe>\`, \`/si aanestys\`, \`/si help\``,
       blocks: [sectionBlock(lines.join("\n"))],
+    };
+  }
+
+  private handlePoll(ctx: CommandContext, rawArgs: string): SlackCommandResponse {
+    const parsed = this.pollParser.parse(rawArgs);
+    if (!parsed.ok) {
+      return {
+        response_type: "ephemeral",
+        text: parsed.errorMessage,
+      };
+    }
+
+    ctx.waitUntil(this.pollService.createAndPost(ctx, parsed.data));
+
+    return {
+      response_type: "ephemeral",
+      text: `Luodaan äänestystä "${escapeSlackMrkdwn(parsed.data.question)}"...`,
     };
   }
 

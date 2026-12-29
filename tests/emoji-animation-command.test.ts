@@ -267,6 +267,8 @@ describe("/si emoji animation slash commands", () => {
     const helpBody = (await helpRes.json()) as { text: string };
     expect(helpBody.text).toContain("/si pomputin :emoji:");
     expect(helpBody.text).toContain("/si vince :emoji:");
+    expect(helpBody.text).toContain("/si partytin :emoji:");
+    expect(helpBody.text).toContain("/si liipaistuminen :emoji:");
 
     const missingPomputinReq = await createSignedCommandRequest({
       command: "/dev-si",

@@ -33,6 +33,13 @@ export interface SlackMessagePayload {
   readonly unfurl_media?: boolean;
 }
 
+export interface SlackMessageUpdatePayload {
+  readonly channel: string;
+  readonly ts: string;
+  readonly text: string;
+  readonly blocks?: readonly KnownBlock[];
+}
+
 export interface SlackCommandResponse {
   readonly response_type?: "ephemeral" | "in_channel";
   readonly text: string;
@@ -76,6 +83,55 @@ export const sectionWithImageBlock = (
       image_url: imageUrl,
       alt_text: truncateText(altText, SLACK_ALT_TEXT_MAX),
     },
+  };
+};
+
+export const sectionWithButtonBlock = (params: {
+  readonly mrkdwn: string;
+  readonly buttonLabel: string;
+  readonly actionId: string;
+  readonly value: string;
+}): SectionBlock => {
+  return {
+    type: "section",
+    text: {
+      type: "mrkdwn",
+      text: truncateMrkdwn(params.mrkdwn, SLACK_MRKDWN_TEXT_MAX),
+    },
+    accessory: {
+      type: "button",
+      text: {
+        type: "plain_text",
+        text: truncateText(params.buttonLabel, SLACK_BUTTON_TEXT_MAX),
+        emoji: true,
+      },
+      action_id: params.actionId.slice(0, SLACK_ACTION_ID_MAX),
+      value: params.value,
+    },
+  };
+};
+
+export const buttonActionsBlock = (params: {
+  readonly label: string;
+  readonly actionId: string;
+  readonly value: string;
+  readonly style?: "primary" | "danger";
+}): ActionsBlock => {
+  return {
+    type: "actions",
+    elements: [
+      {
+        type: "button",
+        text: {
+          type: "plain_text",
+          text: truncateText(params.label, SLACK_BUTTON_TEXT_MAX),
+          emoji: true,
+        },
+        action_id: params.actionId.slice(0, SLACK_ACTION_ID_MAX),
+        value: params.value,
+        ...(params.style !== undefined ? { style: params.style } : {}),
+      },
+    ],
   };
 };
 

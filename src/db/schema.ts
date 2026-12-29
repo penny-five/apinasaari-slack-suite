@@ -26,6 +26,7 @@ export const jobRuns = sqliteTable(
 export type JobRunInsert = typeof jobRuns.$inferInsert;
 export type JobRunRow = typeof jobRuns.$inferSelect;
 
+export { pollPolls, pollVotes } from "../commands/poll/schema";
 export { messageAnalysisProcessed } from "../events/message-analysis/schema";
 export { epicSeenOffers } from "../jobs/epic/schema";
 export { gamepassSeenGames } from "../jobs/gamepass/schema";
