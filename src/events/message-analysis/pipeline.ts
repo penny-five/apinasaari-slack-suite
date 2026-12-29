@@ -35,6 +35,36 @@ export class MessageAnalysisPipeline {
     this.factChecker = new FactChecker();
   }
 
+  public static extractMessageText(message: SlackFetchedMessage): string | undefined {
+    const parts: string[] = [];
+    const body = message.text?.trim();
+    if (body) {
+      parts.push(body);
+    }
+
+    for (const attachment of message.attachments ?? []) {
+      const preview = MessageAnalysisPipeline.formatAttachmentPreview(attachment);
+      if (preview !== undefined) {
+        parts.push(preview);
+      }
+    }
+
+    return parts.length > 0 ? parts.join("\n\n") : undefined;
+  }
+
+  private static formatAttachmentPreview(
+    attachment: NonNullable<SlackFetchedMessage["attachments"]>[number],
+  ): string | undefined {
+    const title = attachment.title?.trim();
+    const author = attachment.author_name?.trim();
+    const text =
+      attachment.text?.trim() || attachment.pretext?.trim() || attachment.fallback?.trim();
+    const pieces = [author, title, text !== title ? text : undefined].filter(
+      (piece): piece is string => Boolean(piece),
+    );
+    return pieces.length > 0 ? `Linkin esikatselu: ${pieces.join(" — ")}` : undefined;
+  }
+
   public static formatContextLines(messages: readonly SlackFetchedMessage[]): string[] {
     const speakerLabels = new Map<string, string>();
     const lines: string[] = [];

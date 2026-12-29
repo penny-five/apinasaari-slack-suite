@@ -36,6 +36,15 @@ const slackFileSchema = z.object({
   url_private: z.url().optional(),
 });
 
+const slackAttachmentSchema = z.object({
+  author_name: z.string().optional(),
+  title: z.string().optional(),
+  pretext: z.string().optional(),
+  text: z.string().optional(),
+  fallback: z.string().optional(),
+  from_url: z.string().optional(),
+});
+
 const slackHistoryMessageSchema = z.object({
   ts: z.string().min(1),
   thread_ts: z.string().min(1).optional(),
@@ -44,6 +53,7 @@ const slackHistoryMessageSchema = z.object({
   bot_id: z.string().min(1).optional(),
   subtype: z.string().min(1).optional(),
   files: z.array(slackFileSchema).optional(),
+  attachments: z.array(slackAttachmentSchema).optional(),
 });
 
 export const slackConversationsHistoryResponseSchema = z.object({

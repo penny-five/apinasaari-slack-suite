@@ -12,8 +12,16 @@ const CLEF_MODEL_SELECTOR = "clef-flash";
 const MAX_STATE_LENGTH = 4000;
 const CATEGORY_THRESHOLD = 0.65;
 const SATIRE_GUARD_THRESHOLD = 0.7;
-const FACTUAL_CLAIM_THRESHOLD = 0.45;
+const FACTUAL_CLAIM_THRESHOLD = 0.35;
 const MAX_DISPLAYED_TAGS = 4;
+const EPISTEMIC_TRIGGER_CATEGORIES: ReadonlySet<MessageCategoryKey> = new Set([
+  "disinformation",
+  "propaganda",
+  "influenceOps",
+  "missingContext",
+  "conspiracy",
+  "pseudoscience",
+]);
 
 export interface MessageAnalysisImage {
   readonly bytes: Uint8Array;
@@ -136,8 +144,11 @@ export class ClefTriage {
     const answerMap = new Map(Object.entries(answers));
     const factualClaimProbability = answerMap.get("hasFactualClaim")?.noul ?? 0;
     const satireProbability = answerMap.get("satire")?.noul ?? 0;
+    const hasEpistemicCategory = categories.some((category) =>
+      EPISTEMIC_TRIGGER_CATEGORIES.has(category),
+    );
     const shouldFactCheck =
-      factualClaimProbability >= FACTUAL_CLAIM_THRESHOLD &&
+      (factualClaimProbability >= FACTUAL_CLAIM_THRESHOLD || hasEpistemicCategory) &&
       satireProbability < SATIRE_GUARD_THRESHOLD;
 
     return {

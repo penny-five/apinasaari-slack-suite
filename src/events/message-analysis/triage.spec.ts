@@ -62,6 +62,24 @@ describe("ClefTriage", () => {
     expect(result.shouldFactCheck).toBe(false);
   });
 
+  it("escalates to fact-checking when an epistemic category like propaganda triggers", async () => {
+    const mockAi = {
+      run: vi.fn().mockResolvedValue({
+        answers: {
+          propaganda: { type: "noul", noul: 0.78 },
+          satire: { type: "noul", noul: 0.1 },
+          hasFactualClaim: { type: "noul", noul: 0.3 },
+        },
+      }),
+    } as unknown as Ai;
+
+    const triage = new ClefTriage();
+    const result = await triage.evaluate(mockAi, { text: "Euroopan vasemmisto...", images: [] });
+
+    expect(result.categories).toEqual(["propaganda"]);
+    expect(result.shouldFactCheck).toBe(true);
+  });
+
   it("rejects empty inputs", async () => {
     const mockAi = { run: vi.fn() } as unknown as Ai;
     const triage = new ClefTriage();

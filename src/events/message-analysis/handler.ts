@@ -45,7 +45,7 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
       return;
     }
 
-    const normalizedText = this.extractMessageText(fetched.message);
+    const normalizedText = MessageAnalysisPipeline.extractMessageText(fetched.message);
     const imageUrls = this.extractImageUrls(fetched.message);
     if (normalizedText === undefined && imageUrls.length === 0) {
       return;
@@ -140,14 +140,6 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
 
   private isBotMessage(message: SlackFetchedMessage): boolean {
     return message.bot_id !== undefined || message.subtype === "bot_message";
-  }
-
-  private extractMessageText(message: SlackFetchedMessage): string | undefined {
-    const trimmed = message.text?.trim();
-    if (!trimmed || trimmed.length === 0) {
-      return undefined;
-    }
-    return trimmed;
   }
 
   private extractImageUrls(message: SlackFetchedMessage): string[] {
