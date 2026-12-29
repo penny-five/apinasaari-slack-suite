@@ -2,11 +2,14 @@ import type { QuantizedPalette } from "../gif/palette-quantizer";
 import { clampInt } from "../math";
 import type { RgbaImage } from "./rgba-image";
 
+const SQUASH_BULGE_PHASE = 0.62;
+
 /**
  * Placement of a sprite on the canvas. The sprite's bottom edge spans
  * `[bottomLeftX, bottomLeftX + width)` on the row just above `bottom`, and its top edge is
- * shifted horizontally by `topShiftX` (a linear shear along the sprite's height). Anything
- * outside the canvas is clipped.
+ * shifted horizontally by `topShiftX` (a linear shear along the sprite's height). Optional
+ * `squashBulge` widens the lower belly relative to the crown for grounded squash impact.
+ * Anything outside the canvas is clipped.
  */
 interface SpritePlacement {
   readonly bottomLeftX: number;
@@ -14,6 +17,7 @@ interface SpritePlacement {
   readonly width: number;
   readonly height: number;
   readonly topShiftX: number;
+  readonly squashBulge?: number;
 }
 
 interface SpriteRow {
@@ -55,22 +59,33 @@ export class IndexedSpriteRenderer {
     const top = placement.bottom - placement.height;
     const firstRow = clampInt(Math.floor(top), 0, this.canvasSize);
     const endRow = clampInt(Math.ceil(placement.bottom), 0, this.canvasSize);
+    const squashBulge = placement.squashBulge ?? 0;
 
     for (let y = firstRow; y < endRow; y += 1) {
       const vNorm = (y + 0.5 - top) / placement.height;
       if (vNorm < 0 || vNorm >= 1) {
         continue;
       }
+      const rowWidth = this.computeRowWidth(placement.width, vNorm, squashBulge);
+      const bulgeOffset = (rowWidth - placement.width) / 2;
       this.renderRow({
         source,
         indices,
         y,
         srcY: vNorm * source.height - 0.5,
-        rowLeft: placement.bottomLeftX + placement.topShiftX * (1 - vNorm),
-        width: placement.width,
+        rowLeft: placement.bottomLeftX + placement.topShiftX * (1 - vNorm) - bulgeOffset,
+        width: rowWidth,
       });
     }
     return indices;
+  }
+
+  private computeRowWidth(baseWidth: number, vNorm: number, squashBulge: number): number {
+    if (squashBulge === 0) {
+      return baseWidth;
+    }
+    const bulgeProfile = Math.sin(Math.PI * SQUASH_BULGE_PHASE * vNorm) - SQUASH_BULGE_PHASE;
+    return Math.max(1, baseWidth * (1 + squashBulge * bulgeProfile));
   }
 
   private renderRow(row: SpriteRow): void {

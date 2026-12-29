@@ -1,6 +1,10 @@
-import { Animation } from "imagescript";
+import { Animation, type Frame } from "imagescript";
 import { describe, expect, it } from "vitest";
-import { createNoisySprite, getOpaqueBounds } from "../../../../tests/fixtures/emoji-animation";
+import {
+  createNoisySprite,
+  getOpaqueBounds,
+  type OpaqueBox,
+} from "../../../../tests/fixtures/emoji-animation";
 import type { RgbaImage } from "../../../lib/image/rgba-image";
 import { EmojiAnimationUserError } from "../errors";
 import { BounceGenerator } from "./bounce-generator";
@@ -19,8 +23,24 @@ const createTestSprite = (width: number, height: number): RgbaImage => {
   return { width, height, data };
 };
 
+const requireFrame = (decoded: Animation, index: number): Frame => {
+  const frame = decoded.frames[index];
+  if (frame === undefined) {
+    throw new Error(`Expected decoded frame at index ${index}`);
+  }
+  return frame;
+};
+
+const requireOpaqueBounds = (frame: Frame): OpaqueBox => {
+  const box = getOpaqueBounds(frame);
+  if (box === null) {
+    throw new Error("Expected opaque pixels in decoded frame");
+  }
+  return box;
+};
+
 describe("BounceGenerator", () => {
-  it("generates a 128x128 16-frame transparent bouncing GIF89a with symmetric motion", async () => {
+  it("generates a 128x128 16-frame transparent GIF89a with grounded squash and airborne stretch", async () => {
     const sprite = createTestSprite(128, 128);
     const generator = new BounceGenerator();
     const gifBytes = generator.generate(sprite);
@@ -35,45 +55,50 @@ describe("BounceGenerator", () => {
     expect(decoded.loopCount).toBe(Number.POSITIVE_INFINITY);
 
     for (const frame of decoded.frames) {
-      expect(frame.duration).toBe(40);
+      expect(frame.duration).toBeGreaterThanOrEqual(30);
+      expect(frame.duration).toBeLessThanOrEqual(50);
       expect(frame.disposalMode).toBe("background");
     }
 
-    const frame0 = decoded.frames[0];
-    const frame8 = decoded.frames[8];
-    const frame1 = decoded.frames[1];
-    const frame15 = decoded.frames[15];
-    const frame7 = decoded.frames[7];
-    const frame9 = decoded.frames[9];
+    const impactFrame = requireFrame(decoded, 0);
+    const maxSquashFrame = requireFrame(decoded, 1);
+    const recoilFrame = requireFrame(decoded, 2);
+    const launchFrame = requireFrame(decoded, 4);
+    const apexFrame = requireFrame(decoded, 9);
+    const preImpactFrame = requireFrame(decoded, 15);
 
-    expect(frame0).toBeDefined();
-    expect(frame8).toBeDefined();
-    expect(frame1).toBeDefined();
-    expect(frame15).toBeDefined();
-    expect(frame7).toBeDefined();
-    expect(frame9).toBeDefined();
+    // Deepest squeeze holds slightly longer than initial impact so compression reads clearly.
+    expect(maxSquashFrame.duration).toBeGreaterThan(impactFrame.duration);
 
-    if (frame0 && frame8 && frame1 && frame15 && frame7 && frame9) {
-      const box0 = getOpaqueBounds(frame0);
-      const box8 = getOpaqueBounds(frame8);
+    const impactBox = requireOpaqueBounds(impactFrame);
+    const squashBox = requireOpaqueBounds(maxSquashFrame);
+    const recoilBox = requireOpaqueBounds(recoilFrame);
+    const launchBox = requireOpaqueBounds(launchFrame);
+    const apexBox = requireOpaqueBounds(apexFrame);
+    const preImpactBox = requireOpaqueBounds(preImpactFrame);
 
-      expect(box0).not.toBeNull();
-      expect(box8).not.toBeNull();
+    // Three grounded frames stay anchored to the floor while squeezing and recoiling.
+    expect(impactBox.bottom).toBe(124);
+    expect(squashBox.bottom).toBe(124);
+    expect(recoilBox.bottom).toBe(124);
 
-      if (box0 && box8) {
-        expect(box0.width).toBeGreaterThan(box8.width);
-        expect(box0.height).toBeLessThan(box8.height);
-        expect(box0.bottom).toBe(124);
-        expect(box8.bottom).toBe(104);
+    // Peak squash is wider and shorter than the neutral apex frame.
+    expect(squashBox.width).toBeGreaterThan(apexBox.width);
+    expect(squashBox.height).toBeLessThan(apexBox.height);
+    expect(squashBox.height).toBeLessThan(impactBox.height);
+    expect(squashBox.height).toBeLessThan(recoilBox.height);
 
-        expect(frame0.image.bitmap[3]).toBe(0);
-        expect(box0.left).toBeGreaterThan(0);
-        expect(box0.top).toBeGreaterThan(0);
-      }
+    // High-speed launch and pre-impact frames stretch vertically and narrow horizontally.
+    expect(launchBox.height).toBeGreaterThan(apexBox.height);
+    expect(launchBox.width).toBeLessThan(apexBox.width);
+    expect(preImpactBox.height).toBeGreaterThan(apexBox.height);
+    expect(preImpactBox.width).toBeLessThan(apexBox.width);
 
-      expect(frame9.image.bitmap).toEqual(frame7.image.bitmap);
-      expect(frame15.image.bitmap).toEqual(frame1.image.bitmap);
-    }
+    // Apex reaches full jump height while keeping top-left transparent and margins intact.
+    expect(apexBox.bottom).toBe(91);
+    expect(maxSquashFrame.image.bitmap[3]).toBe(0);
+    expect(squashBox.left).toBeGreaterThan(0);
+    expect(apexBox.top).toBeGreaterThan(0);
   });
 
   it("keeps full-bleed square, wide, and tall emojis strictly inside full 128x128 frames", async () => {
@@ -100,14 +125,11 @@ describe("BounceGenerator", () => {
         expect(frame.width).toBe(128);
         expect(frame.height).toBe(128);
 
-        const box = getOpaqueBounds(frame);
-        expect(box).not.toBeNull();
-        if (box) {
-          expect(box.left).toBeGreaterThanOrEqual(4);
-          expect(box.right).toBeLessThanOrEqual(124);
-          expect(box.top).toBeGreaterThanOrEqual(4);
-          expect(box.bottom).toBeLessThanOrEqual(124);
-        }
+        const box = requireOpaqueBounds(frame);
+        expect(box.left).toBeGreaterThanOrEqual(4);
+        expect(box.right).toBeLessThanOrEqual(124);
+        expect(box.top).toBeGreaterThanOrEqual(4);
+        expect(box.bottom).toBeLessThanOrEqual(124);
       }
     }
   });
