@@ -2,6 +2,7 @@ import { WorkerApp } from "./app";
 import { createDefaultCommandRegistry } from "./commands/registry";
 import { parseRuntimeConfig, type WorkerEnv } from "./config/env";
 import { createDb } from "./db/client";
+import { createDefaultEventRegistry } from "./events/registry";
 import { createDefaultJobRegistry } from "./jobs/registry";
 import { JobRunner } from "./jobs/runner";
 import { createLogger } from "./lib/logger";
@@ -10,8 +11,9 @@ import { SlackClient } from "./slack/client";
 
 const jobRegistry = createDefaultJobRegistry();
 const commandRegistry = createDefaultCommandRegistry(jobRegistry);
+const eventRegistry = createDefaultEventRegistry();
 const boundFetch: typeof fetch = (input, init) => fetch(input, init);
-const app = new WorkerApp({ jobRegistry, commandRegistry, fetchFn: boundFetch });
+const app = new WorkerApp({ jobRegistry, commandRegistry, eventRegistry, fetchFn: boundFetch });
 
 export default {
   fetch: (

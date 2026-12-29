@@ -22,6 +22,7 @@ const truncateMrkdwn = (input: string, maxLength: number): string => {
 
 export interface SlackMessagePayload {
   readonly channel: string;
+  readonly thread_ts?: string;
   readonly text: string;
   readonly username?: string;
   readonly icon_emoji?: string;

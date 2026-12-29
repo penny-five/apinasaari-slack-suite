@@ -3,6 +3,7 @@ import { Animation, Image } from "imagescript";
 import { describe, expect, it } from "vitest";
 import { WorkerApp } from "../src/app";
 import { createDefaultCommandRegistry } from "../src/commands/registry";
+import { createDefaultEventRegistry } from "../src/events/registry";
 import { createDefaultJobRegistry } from "../src/jobs/registry";
 import { nowInstant, toEpochSeconds } from "../src/lib/time";
 import { SlackRequestVerifier } from "../src/slack/verifier";
@@ -128,6 +129,7 @@ const createTestApp = (fetchFn: typeof fetch) => {
   return new WorkerApp({
     jobRegistry,
     commandRegistry: createDefaultCommandRegistry(jobRegistry),
+    eventRegistry: createDefaultEventRegistry(),
     fetchFn,
   }).handler;
 };
