@@ -1,8 +1,17 @@
 import type { QuantizedPalette } from "../gif/palette-quantizer";
 import { clampInt } from "../math";
-import type { RgbaImage } from "./rgba-image";
+import type { RgbaImage, RgbColor } from "./rgba-image";
 
 const SQUASH_BULGE_PHASE = 0.62;
+
+/** Uniform solid elliptical shadow drawn on transparent pixels beneath a sprite. */
+interface FloorShadow {
+  readonly centerX: number;
+  readonly centerY: number;
+  readonly radiusX: number;
+  readonly radiusY: number;
+  readonly color: RgbColor;
+}
 
 /**
  * Placement of a sprite on the canvas. The sprite's bottom edge spans
@@ -52,6 +61,36 @@ export class IndexedSpriteRenderer {
     const indices = new Uint8Array(this.canvasSize * this.canvasSize);
     indices.fill(this.palette.transparentIndex);
     return indices;
+  }
+
+  /** Draws a uniform solid elliptical shadow onto transparent pixels beneath an existing frame. */
+  public drawFloorShadowUnderneath(indices: Uint8Array, shadow: FloorShadow): void {
+    if (shadow.radiusX <= 0 || shadow.radiusY <= 0) {
+      return;
+    }
+    const shadowIndex = this.palette.mapColor(shadow.color.r, shadow.color.g, shadow.color.b);
+    const minY = clampInt(Math.floor(shadow.centerY - shadow.radiusY), 0, this.canvasSize - 1);
+    const maxY = clampInt(Math.ceil(shadow.centerY + shadow.radiusY), 0, this.canvasSize - 1);
+    const minX = clampInt(Math.floor(shadow.centerX - shadow.radiusX), 0, this.canvasSize - 1);
+    const maxX = clampInt(Math.ceil(shadow.centerX + shadow.radiusX), 0, this.canvasSize - 1);
+
+    for (let y = minY; y <= maxY; y += 1) {
+      const dy = (y + 0.5 - shadow.centerY) / shadow.radiusY;
+      const dy2 = dy * dy;
+      if (dy2 > 1) {
+        continue;
+      }
+      const rowOffset = y * this.canvasSize;
+      for (let x = minX; x <= maxX; x += 1) {
+        if (indices[rowOffset + x] !== this.palette.transparentIndex) {
+          continue;
+        }
+        const dx = (x + 0.5 - shadow.centerX) / shadow.radiusX;
+        if (dx * dx + dy2 <= 1) {
+          indices[rowOffset + x] = shadowIndex;
+        }
+      }
+    }
   }
 
   public render(source: RgbaImage, placement: SpritePlacement): Uint8Array {

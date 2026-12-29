@@ -39,8 +39,56 @@ const requireOpaqueBounds = (frame: Frame): OpaqueBox => {
   return box;
 };
 
+/** Bounding box of non-shadow sprite pixels (excludes the neutral-grey floor shadow). */
+const requireSpriteBounds = (frame: Frame): OpaqueBox => {
+  let left = frame.width;
+  let right = -1;
+  let top = frame.height;
+  let bottom = -1;
+
+  for (let y = 0; y < frame.height; y += 1) {
+    for (let x = 0; x < frame.width; x += 1) {
+      const offset = (y * frame.width + x) * 4;
+      const alpha = frame.image.bitmap[offset + 3] ?? 0;
+      const blue = frame.image.bitmap[offset + 2] ?? 0;
+      if (alpha > 0 && blue < 90) {
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+    }
+  }
+
+  if (right < left || bottom < top) {
+    throw new Error("Expected sprite pixels in decoded frame");
+  }
+
+  return {
+    left,
+    top,
+    right: right + 1,
+    bottom: bottom + 1,
+    width: right - left + 1,
+    height: bottom - top + 1,
+  };
+};
+
+/** Horizontal width of opaque shadow pixels along a single floor row. */
+const measureRowWidth = (frame: Frame, y: number): number => {
+  let left = frame.width;
+  let right = -1;
+  for (let x = 0; x < frame.width; x += 1) {
+    if ((frame.image.bitmap[(y * frame.width + x) * 4 + 3] ?? 0) > 0) {
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+    }
+  }
+  return right >= left ? right - left + 1 : 0;
+};
+
 describe("BounceGenerator", () => {
-  it("generates a 128x128 16-frame transparent GIF89a with grounded squash and airborne stretch", async () => {
+  it("generates a 128x128 16-frame GIF89a with grounded squash, airborne stretch, and dynamic floor shadow", async () => {
     const sprite = createTestSprite(128, 128);
     const generator = new BounceGenerator();
     const gifBytes = generator.generate(sprite);
@@ -67,20 +115,19 @@ describe("BounceGenerator", () => {
     const apexFrame = requireFrame(decoded, 9);
     const preImpactFrame = requireFrame(decoded, 15);
 
-    // Deepest squeeze holds slightly longer than initial impact so compression reads clearly.
     expect(maxSquashFrame.duration).toBeGreaterThan(impactFrame.duration);
 
-    const impactBox = requireOpaqueBounds(impactFrame);
-    const squashBox = requireOpaqueBounds(maxSquashFrame);
-    const recoilBox = requireOpaqueBounds(recoilFrame);
-    const launchBox = requireOpaqueBounds(launchFrame);
-    const apexBox = requireOpaqueBounds(apexFrame);
-    const preImpactBox = requireOpaqueBounds(preImpactFrame);
+    const impactBox = requireSpriteBounds(impactFrame);
+    const squashBox = requireSpriteBounds(maxSquashFrame);
+    const recoilBox = requireSpriteBounds(recoilFrame);
+    const launchBox = requireSpriteBounds(launchFrame);
+    const apexBox = requireSpriteBounds(apexFrame);
+    const preImpactBox = requireSpriteBounds(preImpactFrame);
 
     // Three grounded frames stay anchored to the floor while squeezing and recoiling.
-    expect(impactBox.bottom).toBe(124);
-    expect(squashBox.bottom).toBe(124);
-    expect(recoilBox.bottom).toBe(124);
+    expect(impactBox.bottom).toBe(119);
+    expect(squashBox.bottom).toBe(119);
+    expect(recoilBox.bottom).toBe(119);
 
     // Peak squash is wider and shorter than the neutral apex frame.
     expect(squashBox.width).toBeGreaterThan(apexBox.width);
@@ -94,8 +141,14 @@ describe("BounceGenerator", () => {
     expect(preImpactBox.height).toBeGreaterThan(apexBox.height);
     expect(preImpactBox.width).toBeLessThan(apexBox.width);
 
-    // Apex reaches full jump height while keeping top-left transparent and margins intact.
-    expect(apexBox.bottom).toBe(91);
+    // Apex lifts clearly off the floor while a smaller oval shadow remains at floor level.
+    expect(apexBox.bottom).toBe(88);
+    const groundedShadowWidth = measureRowWidth(maxSquashFrame, 121);
+    const apexShadowWidth = measureRowWidth(apexFrame, 119);
+    expect(apexShadowWidth).toBeGreaterThan(10);
+    expect(groundedShadowWidth).toBeGreaterThan(apexShadowWidth);
+
+    // Top-left corner stays transparent and margins stay intact.
     expect(maxSquashFrame.image.bitmap[3]).toBe(0);
     expect(squashBox.left).toBeGreaterThan(0);
     expect(apexBox.top).toBeGreaterThan(0);

@@ -2,7 +2,7 @@ import { type EncodedGifFrame, GifEncoder } from "../../../lib/gif/gif-encoder";
 import { PaletteQuantizer } from "../../../lib/gif/palette-quantizer";
 import { IndexedSpriteRenderer } from "../../../lib/image/indexed-sprite-renderer";
 import { OpaqueCropper } from "../../../lib/image/opaque-cropper";
-import type { RgbaImage } from "../../../lib/image/rgba-image";
+import type { RgbaImage, RgbColor } from "../../../lib/image/rgba-image";
 import { EmojiAnimationUserError } from "../errors";
 
 const MAX_SLACK_EMOJI_BYTES = 131_072;
@@ -57,6 +57,11 @@ export abstract class BaseEmojiGifGenerator {
     return smallestGif;
   }
 
+  /** Optional extra solid colors to reserve in the GIF palette (e.g. a ground shadow). */
+  protected getExtraPaletteColors(): readonly RgbColor[] {
+    return [];
+  }
+
   /** Renders every unique frame for the cropped (opaque-bounds) source image. */
   protected abstract renderFrames(
     cropped: RgbaImage,
@@ -65,7 +70,10 @@ export abstract class BaseEmojiGifGenerator {
 
   private encodeWithPalette(cropped: RgbaImage, maxColors: number): Uint8Array {
     const size = BaseEmojiGifGenerator.CANVAS_SIZE;
-    const palette = new PaletteQuantizer(maxColors).quantize(cropped.data);
+    const palette = new PaletteQuantizer(maxColors).quantize(
+      cropped.data,
+      this.getExtraPaletteColors(),
+    );
     const minCodeSize = GifEncoder.minCodeSizeFor(palette.colorTableSize);
     const renderer = new IndexedSpriteRenderer({
       canvasSize: size,

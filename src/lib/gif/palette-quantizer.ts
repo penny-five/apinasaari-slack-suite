@@ -1,3 +1,5 @@
+import type { RgbColor } from "../image/rgba-image";
+
 const HISTOGRAM_SIZE = 32_768;
 const ALPHA_THRESHOLD = 128;
 
@@ -37,19 +39,15 @@ export class PaletteQuantizer {
     this.maxOpaqueColors = Math.max(1, Math.min(255, maxOpaqueColors));
   }
 
-  public quantize(rgba: Uint8Array): QuantizedPalette {
+  public quantize(rgba: Uint8Array, extraColors: readonly RgbColor[] = []): QuantizedPalette {
     const buckets = this.collectBuckets(rgba);
     if (buckets.length === 0) {
-      return {
-        rgb: new Uint8Array(6),
-        colorTableSize: 2,
-        transparentIndex: 1,
-        mapColor: () => 0,
-      };
+      return { rgb: new Uint8Array(6), colorTableSize: 2, transparentIndex: 1, mapColor: () => 0 };
     }
 
+    const maxBoxes = Math.max(1, this.maxOpaqueColors - extraColors.length);
     const boxes: ColorBox[] = [this.buildColorBox(buckets)];
-    while (boxes.length < this.maxOpaqueColors) {
+    while (boxes.length < maxBoxes) {
       const targetIndex = this.pickBestBoxIndex(boxes);
       if (targetIndex === -1) {
         break;
@@ -62,7 +60,7 @@ export class PaletteQuantizer {
       boxes.splice(targetIndex, 1, split[0], split[1]);
     }
 
-    return this.buildPaletteFromBoxes(boxes);
+    return this.buildPaletteFromBoxes(boxes, extraColors);
   }
 
   private bucketKey(r: number, g: number, b: number): number {
@@ -256,26 +254,33 @@ export class PaletteQuantizer {
     return bestIndex;
   }
 
-  private buildPaletteFromBoxes(boxes: readonly ColorBox[]): QuantizedPalette {
-    const opaqueCount = boxes.length;
+  private buildPaletteFromBoxes(
+    boxes: readonly ColorBox[],
+    extraColors: readonly RgbColor[],
+  ): QuantizedPalette {
+    const opaqueCount = boxes.length + extraColors.length;
     const colorTableSize = this.computeColorTableSize(opaqueCount + 1);
     const transparentIndex = colorTableSize - 1;
     const rgb = new Uint8Array(colorTableSize * 3);
     const lut = new Int16Array(HISTOGRAM_SIZE);
     lut.fill(-1);
 
-    for (let i = 0; i < opaqueCount; i += 1) {
+    for (let i = 0; i < boxes.length; i += 1) {
       const box = boxes[i];
       if (box === undefined) {
         continue;
       }
-      const [meanR, meanG, meanB] = this.computeBoxMeanRgb(box);
-      rgb[i * 3] = meanR;
-      rgb[i * 3 + 1] = meanG;
-      rgb[i * 3 + 2] = meanB;
+      rgb.set(this.computeBoxMeanRgb(box), i * 3);
       for (const bucket of box.buckets) {
         lut[bucket.key] = i;
       }
+    }
+    for (let i = 0; i < extraColors.length; i += 1) {
+      const color = extraColors[i];
+      if (color === undefined) {
+        continue;
+      }
+      rgb.set([color.r, color.g, color.b], (boxes.length + i) * 3);
     }
 
     const mapColor = (r: number, g: number, b: number): number => {

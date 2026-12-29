@@ -71,4 +71,41 @@ describe("IndexedSpriteRenderer", () => {
     const lowerCenter = (bulgedLower.left + bulgedLower.right) / 2;
     expect(Math.abs(lowerCenter - 64)).toBeLessThanOrEqual(1);
   });
+
+  it("draws a uniform elliptical floor shadow strictly underneath opaque sprite pixels", () => {
+    const sprite = createSolidSprite(32, 32);
+    const shadowColor = { r: 14, g: 16, b: 20 };
+    const palette = new PaletteQuantizer(16).quantize(sprite.data, [shadowColor]);
+    const renderer = new IndexedSpriteRenderer({
+      canvasSize: 128,
+      palette,
+      alphaThreshold: 128,
+    });
+
+    const indices = renderer.render(sprite, {
+      bottomLeftX: 48,
+      bottom: 118,
+      width: 32,
+      height: 32,
+      topShiftX: 0,
+    });
+    const spriteIndex = indices[110 * 128 + 64];
+    renderer.drawFloorShadowUnderneath(indices, {
+      centerX: 64,
+      centerY: 119,
+      radiusX: 30,
+      radiusY: 4.5,
+      color: shadowColor,
+    });
+
+    const shadowIndex = palette.mapColor(shadowColor.r, shadowColor.g, shadowColor.b);
+    expect(shadowIndex).not.toBe(spriteIndex);
+    // Sprite pixel overlapping the shadow ellipse must remain untouched.
+    expect(indices[117 * 128 + 64]).toBe(spriteIndex);
+    // Transparent pixels inside the shadow ellipse below the sprite receive the solid shadow color.
+    expect(indices[121 * 128 + 64]).toBe(shadowIndex);
+    expect(indices[121 * 128 + 65]).toBe(shadowIndex);
+    // Pixels outside the ellipse stay transparent.
+    expect(indices[121 * 128 + 20]).toBe(palette.transparentIndex);
+  });
 });
