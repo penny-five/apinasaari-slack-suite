@@ -102,11 +102,17 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
     expect(postedEphemerals).toHaveLength(0);
   });
 
-  it("escalates to ClaimExtractor, Wikipedia, and FactChecker when Clef detects a factual claim", async () => {
+  it("gathers surrounding context and multi-source evidence when Clef detects a factual claim", async () => {
     const postedMessages: RecordedPostMessage[] = [];
     const ts = "1700000200.000200";
     const app = createEventTestApp({
-      messagesByTs: { [ts]: { ts, text: "Suomi liittyi EU:hun vuonna 1998" } },
+      messagesByTs: {},
+      historyByLatestTs: {
+        [ts]: [
+          { ts, user: "U_B", text: "Ei kun se oli vuonna 1998" },
+          { ts: "1700000190.000100", user: "U_A", text: "Milloin Suomi liittyi EU:hun?" },
+        ],
+      },
       postedMessages,
       postedEphemerals: [],
     });
@@ -121,6 +127,7 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
               message: {
                 content: JSON.stringify({
                   claim: "Suomi liittyi Euroopan unioniin vuonna 1998.",
+                  claimDomain: "history_politics",
                   searchQueries: ["Suomi Euroopan unioni"],
                 }),
               },
@@ -135,7 +142,10 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
               content: JSON.stringify({
                 verdict: "harhaanjohtava",
                 explanation: "Suomi liittyi Euroopan unioniin vuonna 1995, ei 1998.",
-                usedUrls: ["https://fi.wikipedia.org/wiki/Suomi"],
+                usedUrls: [
+                  "https://fi.wikipedia.org/wiki/Suomi",
+                  "https://www.wikidata.org/wiki/Q33",
+                ],
               }),
             },
           },
@@ -161,10 +171,13 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
     await hValid.flush();
 
     expect(mockAiRun).toHaveBeenCalledTimes(3);
+    const clefInput = mockAiRun.mock.calls[0]?.[1] as { state: string };
+    expect(clefInput.state).toContain("Osallistuja A: Milloin Suomi liittyi EU:hun?");
     expect(postedMessages).toHaveLength(1);
     expect(postedMessages[0]?.thread_ts).toBeUndefined();
     expect(postedMessages[0]?.text).toContain("Faktantarkistus (Harhaanjohtava):");
     expect(postedMessages[0]?.text).toContain("https://fi.wikipedia.org/wiki/Suomi");
+    expect(postedMessages[0]?.text).toContain("https://www.wikidata.org/wiki/Q33");
     expect(postedMessages[0]?.text).toContain("Luokittelu: Disinformaatio, Provokaatio");
   });
 

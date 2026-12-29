@@ -1,6 +1,10 @@
 import { formatErrorMessage } from "../../lib/error";
 import { nowInstant } from "../../lib/time";
-import type { SlackFetchedFile, SlackFetchedMessage } from "../../slack/schemas";
+import type {
+  SlackFetchedFile,
+  SlackFetchedMessage,
+  SlackMessageWithContext,
+} from "../../slack/schemas";
 import { BaseEventHandler } from "../base-handler";
 import { type EventContext, reactionAddedEventSchema } from "../types";
 import { MessageAnalysisFormatter } from "./formatter";
@@ -10,6 +14,7 @@ import type { MessageAnalysisImage } from "./triage";
 
 const MAX_IMAGES_PER_MESSAGE = 3;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const CONTEXT_MESSAGE_LIMIT = 6;
 const SUPPORTED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 interface MessageAnalysisHandlerDeps {
@@ -35,13 +40,13 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
       return;
     }
 
-    const message = await this.safeFetchMessage(ctx, target.channelId, target.messageTs);
-    if (!message || this.isBotMessage(message)) {
+    const fetched = await this.safeFetchMessageWithContext(ctx, target.channelId, target.messageTs);
+    if (!fetched || this.isBotMessage(fetched.message)) {
       return;
     }
 
-    const normalizedText = this.extractMessageText(message);
-    const imageUrls = this.extractImageUrls(message);
+    const normalizedText = this.extractMessageText(fetched.message);
+    const imageUrls = this.extractImageUrls(fetched.message);
     if (normalizedText === undefined && imageUrls.length === 0) {
       return;
     }
@@ -70,6 +75,7 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
       requestedByUserId: target.userId,
       text: normalizedText,
       imageUrls,
+      contextLines: MessageAnalysisPipeline.formatContextLines(fetched.contextMessages),
     });
   }
 
@@ -100,13 +106,13 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
     };
   }
 
-  private async safeFetchMessage(
+  private async safeFetchMessageWithContext(
     ctx: EventContext,
     channelId: string,
     messageTs: string,
-  ): Promise<SlackFetchedMessage | null> {
+  ): Promise<SlackMessageWithContext | null> {
     try {
-      return await ctx.slack.fetchMessage(channelId, messageTs);
+      return await ctx.slack.fetchMessageWithContext(channelId, messageTs, CONTEXT_MESSAGE_LIMIT);
     } catch (error) {
       ctx.logger.error(
         { channelId, messageTs, errorMessage: formatErrorMessage(error) },
@@ -186,8 +192,10 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
     readonly requestedByUserId: string;
     readonly text: string | undefined;
     readonly imageUrls: readonly string[];
+    readonly contextLines: readonly string[];
   }): Promise<void> {
-    const { ctx, store, channelId, messageTs, requestedByUserId, text, imageUrls } = params;
+    const { ctx, store, channelId, messageTs, requestedByUserId, text, imageUrls, contextLines } =
+      params;
 
     try {
       const images = await this.downloadSupportedImages(ctx, imageUrls);
@@ -202,6 +210,7 @@ export class MessageAnalysisEventHandler extends BaseEventHandler {
         logger: ctx.logger,
         text,
         images,
+        contextLines,
       });
 
       const originalPermalink = await this.safeGetPermalink(ctx, channelId, messageTs);

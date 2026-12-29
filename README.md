@@ -45,7 +45,7 @@ flowchart LR
 
   subgraph External["Cloudflare AI, External APIs & Slack"]
     WorkersAi["Cloudflare Workers AI\nClef-flash + GLM-4.7-Flash + Gemma 4"]
-    WikiApi["Wikipedia API\nfi/en.wikipedia.org"]
+    WikiApi["Fact-Check Sources\nWikipedia, Wikidata & CrossRef"]
     MsApi["Xbox SIGL &\nDisplayCatalog API"]
     EpicApi["Epic Games Store\nFree Promotions API"]
     SlackApi["Slack Workspace\nChannels, Threads, Files & Alerts"]

@@ -23,6 +23,7 @@ export interface MessageAnalysisImage {
 interface ClefTriageInput {
   readonly text?: string;
   readonly images: readonly MessageAnalysisImage[];
+  readonly contextLines?: readonly string[];
 }
 
 interface ClefTriageResult {
@@ -66,7 +67,7 @@ export class ClefTriage {
       throw new Error("Clef triage requires non-empty text or at least one image");
     }
 
-    const payload = this.buildPayload(normalizedText, input.images);
+    const payload = this.buildPayload(normalizedText, input.images, input.contextLines);
     const runModel = ai.run.bind(ai) as (
       model: string,
       body: ClefRequestPayload,
@@ -80,6 +81,7 @@ export class ClefTriage {
   private buildPayload(
     text: string | undefined,
     images: readonly MessageAnalysisImage[],
+    contextLines: readonly string[] | undefined,
   ): ClefRequestPayload {
     const questions: Record<string, ClefNoulQuestion> = {
       hasFactualClaim: FACTUAL_CLAIM_QUESTION,
@@ -95,7 +97,11 @@ export class ClefTriage {
       };
     });
 
-    const state = text ?? "Evaluate the attached image or images.";
+    const targetBody = text ?? "Evaluate the attached image or images.";
+    const state =
+      contextLines && contextLines.length > 0
+        ? `Previous channel messages (context only):\n${contextLines.join("\n")}\n\nTarget message to evaluate:\n${targetBody}`
+        : targetBody;
     if (encodedImages.length > 0) {
       return {
         model: CLEF_MODEL_SELECTOR,

@@ -102,15 +102,12 @@ export const createExecutionHarness = (): {
   };
 };
 
-const handleWikipediaMock = (url: URL): Response => {
-  if (url.searchParams.get("list") === "search") {
-    return new Response(JSON.stringify({ query: { search: [{ pageid: 42, title: "Suomi" }] } }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
-  return new Response(
-    JSON.stringify({
+const handleEvidenceSourceMock = (url: URL): Response | null => {
+  if (url.hostname.endsWith(".wikipedia.org")) {
+    if (url.searchParams.get("list") === "search") {
+      return jsonResponse({ query: { search: [{ pageid: 42, title: "Suomi" }] } });
+    }
+    return jsonResponse({
       query: {
         pages: {
           "42": {
@@ -121,9 +118,28 @@ const handleWikipediaMock = (url: URL): Response => {
           },
         },
       },
-    }),
-    { status: 200, headers: { "Content-Type": "application/json" } },
-  );
+    });
+  }
+  if (url.hostname === "www.wikidata.org") {
+    return jsonResponse({
+      search: [{ id: "Q33", label: "Suomi", description: "valtio Pohjois-Euroopassa" }],
+    });
+  }
+  if (url.hostname === "api.crossref.org") {
+    return jsonResponse({
+      message: {
+        items: [
+          {
+            DOI: "10.1000/eu-study",
+            title: ["Finland EU Accession"],
+            "container-title": ["European Studies"],
+            published: { "date-parts": [[2020]] },
+          },
+        ],
+      },
+    });
+  }
+  return null;
 };
 
 const jsonResponse = (body: unknown): Response => {
@@ -135,12 +151,17 @@ const jsonResponse = (body: unknown): Response => {
 
 export const createEventTestApp = (params: {
   readonly messagesByTs: Readonly<Record<string, Record<string, unknown>>>;
+  readonly historyByLatestTs?: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   readonly postedMessages: RecordedPostMessage[];
   readonly postedEphemerals: RecordedEphemeral[];
 }): WorkerApp["handler"] => {
   const slackRoutes: Record<string, (url: URL, init?: RequestInit) => Response> = {
     "/api/conversations.history": (url) => {
       const ts = url.searchParams.get("latest") ?? "";
+      const history = params.historyByLatestTs?.[ts];
+      if (history) {
+        return jsonResponse({ ok: true, messages: history });
+      }
       const message = params.messagesByTs[ts];
       return jsonResponse({ ok: true, messages: message ? [message] : [] });
     },
@@ -164,8 +185,9 @@ export const createEventTestApp = (params: {
 
   const fetchFn: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
-    if (url.hostname.endsWith(".wikipedia.org")) {
-      return handleWikipediaMock(url);
+    const evidenceResponse = handleEvidenceSourceMock(url);
+    if (evidenceResponse) {
+      return evidenceResponse;
     }
     if (url.hostname === "files.slack.com") {
       return new Response(new Uint8Array([137, 80, 78, 71, 13, 10]), {

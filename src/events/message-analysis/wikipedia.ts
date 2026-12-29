@@ -1,24 +1,14 @@
 import { z } from "zod";
 import { formatErrorMessage } from "../../lib/error";
-import type { AppLogger } from "../../lib/logger";
+import { fetchJsonWithTimeout } from "../../lib/http";
+import { BaseEvidenceClient } from "./base-evidence-client";
+import type { EvidenceItem } from "./evidence-types";
 
 const WIKIPEDIA_USER_AGENT = "apinasaari-slack-suite/0.1 (Slack bot fact-check helper)";
 const WIKIPEDIA_TIMEOUT_MS = 4000;
 const MAX_ARTICLES = 3;
 const MAX_SEARCH_RESULTS_PER_QUERY = 2;
 const EXTRACT_CHAR_LIMIT = 600;
-
-export interface WikipediaArticle {
-  readonly title: string;
-  readonly extract: string;
-  readonly url: string;
-  readonly language: "fi" | "en";
-}
-
-interface WikipediaClientOptions {
-  readonly fetchFn: typeof fetch;
-  readonly logger: AppLogger;
-}
 
 const searchResponseSchema = z.object({
   query: z
@@ -53,16 +43,8 @@ const extractResponseSchema = z.object({
     .optional(),
 });
 
-export class WikipediaClient {
-  private readonly fetchFn: typeof fetch;
-  private readonly logger: AppLogger;
-
-  public constructor(options: WikipediaClientOptions) {
-    this.fetchFn = options.fetchFn;
-    this.logger = options.logger;
-  }
-
-  public async lookup(queries: readonly string[]): Promise<readonly WikipediaArticle[]> {
+export class WikipediaClient extends BaseEvidenceClient {
+  public async lookup(queries: readonly string[]): Promise<readonly EvidenceItem[]> {
     const cleanQueries = queries
       .map((query) => query.trim())
       .filter((query) => query.length > 0)
@@ -89,7 +71,7 @@ export class WikipediaClient {
   private async lookupLanguage(
     language: "fi" | "en",
     queries: readonly string[],
-  ): Promise<readonly WikipediaArticle[]> {
+  ): Promise<readonly EvidenceItem[]> {
     const pageIds: number[] = [];
     const seenIds = new Set<number>();
 
@@ -122,9 +104,13 @@ export class WikipediaClient {
       format: "json",
     });
 
-    const data = await this.fetchJson(
-      `https://${language}.wikipedia.org/w/api.php?${params.toString()}`,
-    );
+    const data = await fetchJsonWithTimeout({
+      fetchFn: this.fetchFn,
+      url: `https://${language}.wikipedia.org/w/api.php?${params.toString()}`,
+      timeoutMs: WIKIPEDIA_TIMEOUT_MS,
+      userAgent: WIKIPEDIA_USER_AGENT,
+      label: "Wikipedia API",
+    });
     const parsed = searchResponseSchema.parse(data);
     return (parsed.query?.search ?? []).map((item) => item.pageid);
   }
@@ -132,7 +118,7 @@ export class WikipediaClient {
   private async fetchExtracts(
     language: "fi" | "en",
     pageIds: readonly number[],
-  ): Promise<readonly WikipediaArticle[]> {
+  ): Promise<readonly EvidenceItem[]> {
     const params = new URLSearchParams({
       action: "query",
       prop: "extracts|info",
@@ -144,53 +130,34 @@ export class WikipediaClient {
       format: "json",
     });
 
-    const data = await this.fetchJson(
-      `https://${language}.wikipedia.org/w/api.php?${params.toString()}`,
-    );
+    const data = await fetchJsonWithTimeout({
+      fetchFn: this.fetchFn,
+      url: `https://${language}.wikipedia.org/w/api.php?${params.toString()}`,
+      timeoutMs: WIKIPEDIA_TIMEOUT_MS,
+      userAgent: WIKIPEDIA_USER_AGENT,
+      label: "Wikipedia API",
+    });
     const parsed = extractResponseSchema.parse(data);
     const pages = parsed.query?.pages;
     if (!pages) {
       return [];
     }
 
-    const articles: WikipediaArticle[] = [];
+    const items: EvidenceItem[] = [];
     for (const page of Object.values(pages)) {
-      const extract = page.extract?.replace(/\s+/g, " ").trim();
-      if (!page.title || !page.fullurl || !extract || extract.length === 0) {
+      const snippet = page.extract?.replace(/\s+/g, " ").trim();
+      if (!page.title || !page.fullurl || !snippet || snippet.length === 0) {
         continue;
       }
-      articles.push({
+      items.push({
+        sourceType: "wikipedia",
+        sourceLabel: language === "fi" ? "Wikipedia" : "Wikipedia (EN)",
         title: page.title,
-        extract,
+        snippet,
         url: page.fullurl,
-        language,
       });
     }
 
-    return articles;
-  }
-
-  private async fetchJson(url: string): Promise<unknown> {
-    const controller = new AbortController();
-    const timerId = setTimeout(() => controller.abort(), WIKIPEDIA_TIMEOUT_MS);
-
-    try {
-      const response = await this.fetchFn(url, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          "User-Agent": WIKIPEDIA_USER_AGENT,
-        },
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        throw new Error(`Wikipedia API HTTP ${response.status}`);
-      }
-
-      return await response.json();
-    } finally {
-      clearTimeout(timerId);
-    }
+    return items;
   }
 }

@@ -1,15 +1,22 @@
 import { z } from "zod";
 import { extractChatCompletionContent, parseAiJsonOutput } from "../../lib/ai";
-import type { WikipediaArticle } from "./wikipedia";
+import type { EvidenceItem } from "./evidence-types";
 
 const FACT_CHECK_MODEL = "@cf/google/gemma-4-26b-a4b-it" as const satisfies keyof AiModels;
 const MAX_COMPLETION_TOKENS = 768;
 
 export type FactCheckVerdict =
-  "totta" | "osittain_totta" | "harhaanjohtava" | "epatotta" | "ei_vahvistettavissa";
+  | "totta"
+  | "enimmakseen_totta"
+  | "sekoitus"
+  | "enimmakseen_epatotta"
+  | "epatotta"
+  | "harhaanjohtava"
+  | "ei_vahvistettavissa";
 
 interface FactCheckSource {
   readonly title: string;
+  readonly sourceLabel: string;
   readonly url: string;
 }
 
@@ -22,13 +29,24 @@ export interface FactCheckResult {
 
 interface FactCheckInput {
   readonly claim: string;
-  readonly articles: readonly WikipediaArticle[];
+  readonly evidence: readonly EvidenceItem[];
+  readonly contextLines?: readonly string[];
 }
 
+const VERDICT_VALUES = [
+  "totta",
+  "enimmakseen_totta",
+  "sekoitus",
+  "enimmakseen_epatotta",
+  "epatotta",
+  "harhaanjohtava",
+  "ei_vahvistettavissa",
+] as const;
+
 const factCheckResponseSchema = z.object({
-  verdict: z.enum(["totta", "osittain_totta", "harhaanjohtava", "epatotta", "ei_vahvistettavissa"]),
+  verdict: z.enum(VERDICT_VALUES),
   explanation: z.string().trim().min(1),
-  usedUrls: z.array(z.string().trim().min(1)).max(3).default([]),
+  usedUrls: z.array(z.string().trim().min(1)).max(4).default([]),
 });
 
 const FACT_CHECK_JSON_SCHEMA = {
@@ -36,13 +54,13 @@ const FACT_CHECK_JSON_SCHEMA = {
   properties: {
     verdict: {
       type: "string",
-      enum: ["totta", "osittain_totta", "harhaanjohtava", "epatotta", "ei_vahvistettavissa"],
+      enum: VERDICT_VALUES,
     },
     explanation: { type: "string" },
     usedUrls: {
       type: "array",
       items: { type: "string" },
-      maxItems: 2,
+      maxItems: 3,
     },
   },
   required: ["verdict", "explanation", "usedUrls"],
@@ -50,17 +68,19 @@ const FACT_CHECK_JSON_SCHEMA = {
 } as const;
 
 const SYSTEM_PROMPT = [
-  "Olet tarkka ja puolueeton suomenkielinen faktantarkistaja.",
-  "Arvioi annettu väite ensisijaisesti annettujen Wikipedia-lähteiden perusteella sekä yleisesti vahvistetun faktatiedon nojalla.",
+  "Olet tarkka, puolueeton ja Snopes-tyylinen suomenkielinen faktantarkistaja.",
+  "Arvioi annettu väite ensisijaisesti annettujen lähteiden (<lahteet>: Wikipedia, Wikidata, CrossRef) perusteella sekä yleisesti vahvistetun faktatiedon nojalla.",
   "Valitse tarkka tuomio (verdict):",
   "- totta: väite pitää olennaisilta osin paikkansa.",
-  "- osittain_totta: väitteessä on totuuspohjaa, mutta se on puutteellinen tai epätarkka.",
-  "- harhaanjohtava: väite vääristelee kontekstia tai antaa virheellisen kokonaiskuvan.",
+  "- enimmakseen_totta: väite on pääosin oikein, mutta kaipaa pientä tarkennusta.",
+  "- sekoitus: väitteessä on sekä oikeita että virheellisiä osia.",
+  "- enimmakseen_epatotta: väitteessä on vain pieni totuuden siemen, mutta pääväite on väärin.",
   "- epatotta: väite on selvästi virheellinen.",
-  "- ei_vahvistettavissa: saatavilla oleva tieto ei riitä luotettavaan vahvistamiseen (älä arvaa tuoreita uutistapahtumia, jos lähteet eivät vahvista niitä).",
+  "- harhaanjohtava: yksittäinen fakta voi olla oikein, mutta konteksti tai johtopäätös vääristelee totuutta.",
+  "- ei_vahvistettavissa: saatavilla olevat lähteet eivät riitä luotettavaan vahvistamiseen (älä arvaa tuoreita uutisia).",
   "Säännöt:",
-  "- Kirjoita explanation-kenttään 1-2 tiivistä, neutraalia, asiallista suomenkielistä lausetta ilman huutomerkkejä tai emojeja.",
-  "- Lisää usedUrls-listaan VAIN sellaisia URL-osoitteita, jotka annettiin <wikipedia>-osiossa ja joita oikeasti hyödynsit. Älä koskaan keksi URL-osoitteita.",
+  "- Kirjoita explanation-kenttään 1-3 tiivistä, neutraalia, asiallista suomenkielistä lausetta ilman huutomerkkejä tai emojeja.",
+  "- Lisää usedUrls-listaan VAIN sellaisia URL-osoitteita, jotka annettiin <lahteet>-osiossa ja joita oikeasti hyödynsit. Älä koskaan keksi URL-osoitteita.",
   "- Palauta VAIN kelvollinen JSON-objekti annetun skeeman mukaisesti.",
 ].join("\n");
 
@@ -68,7 +88,7 @@ export class FactChecker {
   public static readonly MODEL = FACT_CHECK_MODEL;
 
   public async verify(ai: Ai, input: FactCheckInput): Promise<FactCheckResult> {
-    const userPrompt = this.buildUserPrompt(input.claim, input.articles);
+    const userPrompt = this.buildUserPrompt(input);
 
     const rawResult = await ai.run(FactChecker.MODEL, {
       messages: [
@@ -95,20 +115,26 @@ export class FactChecker {
       "Workers AI returned an empty fact-check response",
     );
 
-    return this.parseAndSanitize(content, input.claim, input.articles);
+    return this.parseAndSanitize(content, input.claim, input.evidence);
   }
 
-  private buildUserPrompt(claim: string, articles: readonly WikipediaArticle[]): string {
-    const lines = [`Väite:\n<vaite>${claim}</vaite>`];
+  private buildUserPrompt(input: FactCheckInput): string {
+    const lines = [`Väite:\n<vaite>${input.claim}</vaite>`];
 
-    if (articles.length > 0) {
-      lines.push("\n<wikipedia>");
-      for (const article of articles) {
-        lines.push(`- ${article.title} (${article.url}): ${article.extract}`);
+    if (input.contextLines && input.contextLines.length > 0) {
+      lines.push(
+        `\nKeskustelukonteksti:\n<konteksti>\n${input.contextLines.join("\n")}\n</konteksti>`,
+      );
+    }
+
+    if (input.evidence.length > 0) {
+      lines.push("\n<lahteet>");
+      for (const item of input.evidence) {
+        lines.push(`- [${item.sourceLabel}] ${item.title} (${item.url}): ${item.snippet}`);
       }
-      lines.push("</wikipedia>");
+      lines.push("</lahteet>");
     } else {
-      lines.push("\nWikipedia-lähteitä ei löytynyt tälle haulle.");
+      lines.push("\nUlkoisia lähteitä ei löytynyt tälle haulle.");
     }
 
     return lines.join("\n");
@@ -117,7 +143,7 @@ export class FactChecker {
   private parseAndSanitize(
     rawContent: string,
     claim: string,
-    articles: readonly WikipediaArticle[],
+    evidence: readonly EvidenceItem[],
   ): FactCheckResult {
     const jsonValue = parseAiJsonOutput(
       rawContent,
@@ -130,15 +156,19 @@ export class FactChecker {
       throw new Error("Workers AI returned an empty fact-check explanation");
     }
 
-    const articleByUrl = new Map(articles.map((article) => [article.url, article]));
+    const evidenceByUrl = new Map(evidence.map((item) => [item.url, item]));
     const verifiedSources: FactCheckSource[] = [];
     const seenUrls = new Set<string>();
 
     for (const url of parsed.usedUrls) {
-      const matched = articleByUrl.get(url);
+      const matched = evidenceByUrl.get(url);
       if (matched && !seenUrls.has(matched.url)) {
         seenUrls.add(matched.url);
-        verifiedSources.push({ title: matched.title, url: matched.url });
+        verifiedSources.push({
+          title: matched.title,
+          sourceLabel: matched.sourceLabel,
+          url: matched.url,
+        });
       }
     }
 

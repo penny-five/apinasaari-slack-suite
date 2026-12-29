@@ -4,12 +4,19 @@ import { contextBlock, dividerBlock, sectionBlock } from "../../slack/blocks";
 import { CATEGORY_LABEL_BY_KEY, type MessageCategoryKey } from "./categories";
 import type { FactCheckResult, FactCheckVerdict } from "./fact-checker";
 
-const VERDICT_LABELS: Readonly<Record<FactCheckVerdict, string>> = {
-  totta: "Totta",
-  osittain_totta: "Osittain totta",
-  harhaanjohtava: "Harhaanjohtava",
-  epatotta: "Epätosi",
-  ei_vahvistettavissa: "Ei vahvistettavissa",
+interface VerdictPresentation {
+  readonly emoji: string;
+  readonly label: string;
+}
+
+const VERDICT_PRESENTATION: Readonly<Record<FactCheckVerdict, VerdictPresentation>> = {
+  totta: { emoji: ":white_check_mark:", label: "Totta" },
+  enimmakseen_totta: { emoji: ":large_green_circle:", label: "Enimmäkseen totta" },
+  sekoitus: { emoji: ":scales:", label: "Sekoitus" },
+  harhaanjohtava: { emoji: ":warning:", label: "Harhaanjohtava" },
+  enimmakseen_epatotta: { emoji: ":large_orange_circle:", label: "Enimmäkseen epätosi" },
+  epatotta: { emoji: ":x:", label: "Epätosi" },
+  ei_vahvistettavissa: { emoji: ":grey_question:", label: "Ei vahvistettavissa" },
 };
 
 interface FormattedMessageAnalysis {
@@ -63,27 +70,30 @@ export class MessageAnalysisFormatter {
     readonly mrkdwn: string;
     readonly plain: string;
   } {
-    const verdictLabel = VERDICT_LABELS[factCheck.verdict];
-    const mrkdwnLines = [
-      `*Faktantarkistus:* \`${verdictLabel}\``,
-      `> ${escapeSlackMrkdwn(factCheck.claim)}`,
-      escapeSlackMrkdwn(factCheck.explanation),
+    const presentation = VERDICT_PRESENTATION[factCheck.verdict];
+    const mrkdwnParagraphs = [
+      `${presentation.emoji} *Faktantarkistus — ${presentation.label}*`,
+      `> *Väite:* ${escapeSlackMrkdwn(factCheck.claim)}`,
+      `*Arvio:* ${escapeSlackMrkdwn(factCheck.explanation)}`,
     ];
     const plainLines = [
-      `Faktantarkistus (${verdictLabel}): ${factCheck.claim}`,
+      `Faktantarkistus (${presentation.label}): ${factCheck.claim}`,
       factCheck.explanation,
     ];
 
     if (factCheck.sources.length > 0) {
       const links = factCheck.sources
-        .map((source) => `<${source.url}|${escapeSlackMrkdwn(source.title)} (Wikipedia)>`)
+        .map(
+          (source) =>
+            `<${source.url}|${escapeSlackMrkdwn(source.title)} (${escapeSlackMrkdwn(source.sourceLabel)})>`,
+        )
         .join(" · ");
-      mrkdwnLines.push(`Lähteet: ${links}`);
+      mrkdwnParagraphs.push(`*Lähteet:* ${links}`);
       plainLines.push(`Lähteet: ${factCheck.sources.map((source) => source.url).join(", ")}`);
     }
 
     return {
-      mrkdwn: mrkdwnLines.join("\n"),
+      mrkdwn: mrkdwnParagraphs.join("\n\n"),
       plain: plainLines.join("\n"),
     };
   }

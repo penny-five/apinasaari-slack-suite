@@ -10,6 +10,7 @@ import {
   type SlackFetchedMessage,
   type SlackFileUploadOptions,
   type SlackFileUploadResult,
+  type SlackMessageWithContext,
   type SlackPostResult,
   slackApiResponseSchema,
   slackConversationsHistoryResponseSchema,
@@ -105,13 +106,25 @@ export class SlackClient {
     channelId: string,
     messageTs: string,
   ): Promise<SlackFetchedMessage | null> {
+    const result = await this.fetchMessageWithContext(channelId, messageTs, 0);
+    return result ? result.message : null;
+  }
+
+  public async fetchMessageWithContext(
+    channelId: string,
+    messageTs: string,
+    contextLimit = 6,
+  ): Promise<SlackMessageWithContext | null> {
+    const safeLimit = Math.max(0, Math.min(contextLimit, 15));
     const params = new URLSearchParams({
       channel: channelId,
       latest: messageTs,
-      oldest: messageTs,
       inclusive: "true",
-      limit: "1",
+      limit: String(safeLimit + 1),
     });
+    if (safeLimit === 0) {
+      params.set("oldest", messageTs);
+    }
 
     const response = await this.fetchFn(
       `https://slack.com/api/conversations.history?${params.toString()}`,
@@ -130,8 +143,22 @@ export class SlackClient {
       throw new SlackApiError("conversations.history", data.error ?? "unknown_error");
     }
 
-    const matched = data.messages?.find((message) => message.ts === messageTs);
-    return matched ?? null;
+    const messages = data.messages ?? [];
+    const target = messages.find((message) => message.ts === messageTs);
+    if (!target) {
+      return null;
+    }
+
+    const contextMessages = messages
+      .filter((message) => {
+        const isEarlier = message.ts !== messageTs && Number(message.ts) < Number(messageTs);
+        const isBot = message.bot_id !== undefined || message.subtype === "bot_message";
+        const hasText = (message.text?.trim().length ?? 0) > 0;
+        return isEarlier && !isBot && hasText;
+      })
+      .sort((a, b) => Number(a.ts) - Number(b.ts));
+
+    return { message: target, contextMessages };
   }
 
   public async getPermalink(channelId: string, messageTs: string): Promise<string | null> {

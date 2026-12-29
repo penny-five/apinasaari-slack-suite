@@ -39,6 +39,7 @@ const slackFileSchema = z.object({
 const slackHistoryMessageSchema = z.object({
   ts: z.string().min(1),
   thread_ts: z.string().min(1).optional(),
+  user: z.string().min(1).optional(),
   text: z.string().optional(),
   bot_id: z.string().min(1).optional(),
   subtype: z.string().min(1).optional(),
@@ -59,6 +60,11 @@ export const slackGetPermalinkResponseSchema = z.object({
 
 export type SlackFetchedFile = z.infer<typeof slackFileSchema>;
 export type SlackFetchedMessage = z.infer<typeof slackHistoryMessageSchema>;
+
+export interface SlackMessageWithContext {
+  readonly message: SlackFetchedMessage;
+  readonly contextMessages: readonly SlackFetchedMessage[];
+}
 
 export interface SlackPostResult {
   readonly ok: true;
