@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MessageAnalysisFormatter } from "./formatter";
 
 describe("MessageAnalysisFormatter", () => {
-  it("formats Snopes-style verdict emoji, multi-source links, category pills, and permalink footer", () => {
+  it("formats verdict heading without emojis, multi-source links, category pills, and permalink footer", () => {
     const formatter = new MessageAnalysisFormatter();
     const formatted = formatter.format({
       categories: ["disinformation", "ragebait"],
@@ -19,7 +19,7 @@ describe("MessageAnalysisFormatter", () => {
       originalPermalink: "https://apinasaari.slack.com/archives/C1/p1700000000",
     });
 
-    expect(formatted.text).toContain("Faktantarkistus (Harhaanjohtava):");
+    expect(formatted.text).toContain("Faktantarkistus — Harhaanjohtava:");
     expect(formatted.text).toContain("Luokittelu: Disinformaatio, Provokaatio");
     expect(formatted.text).not.toContain("!");
 
@@ -27,9 +27,10 @@ describe("MessageAnalysisFormatter", () => {
     expect(formatted.blocks[0]).toMatchObject({
       type: "section",
       text: {
-        text: expect.stringContaining(":warning: *Faktantarkistus — Harhaanjohtava*"),
+        text: expect.stringContaining("*Faktantarkistus — Harhaanjohtava*"),
       },
     });
+    expect(JSON.stringify(formatted.blocks[0])).not.toContain(":warning:");
     expect(formatted.blocks[0]).toMatchObject({
       type: "section",
       text: {
@@ -45,7 +46,7 @@ describe("MessageAnalysisFormatter", () => {
       type: "context",
       elements: [
         {
-          text: "<https://apinasaari.slack.com/archives/C1/p1700000000|Alkuperäinen viesti> | Pyytäjä: <@U123456>",
+          text: "<https://apinasaari.slack.com/archives/C1/p1700000000|Alkuperäinen viesti> · Pyytäjä: <@U123456>",
         },
       ],
     });

@@ -40,11 +40,11 @@ export const createVinceEffect = (): EmojiAnimationEffect => {
     generator: new VinceGenerator(),
     filenameSuffix: "vince",
     titleAdjective: "Vince-approksimoitu",
-    adjective: "vince-approksimoitu",
-    adjectivePartitive: "vince-approksimoitua",
+    adjective: "Vince-approksimoitu",
+    adjectivePartitive: "Vince-approksimoitua",
     failureSubject: "Vince-approksimoidun version luonti",
     helpDescription:
-      "luo vince-approksimoitu GIF-versio olemassa olevasta emojista (kaatuu Vince McMahonin tapaan)",
+      "luo Vince-approksimoitu GIF-versio olemassa olevasta emojista (kaatuu Vince McMahonin tapaan)",
   };
 };
 
@@ -70,6 +70,6 @@ export const createLiipaistuminenEffect = (): EmojiAnimationEffect => {
     adjective: "liipaistunut",
     adjectivePartitive: "liipaistunutta",
     failureSubject: "Liipaistuneen version luonti",
-    helpDescription: "luo tärisevä GIF-versio olemassa olevasta emojista",
+    helpDescription: "luo liipaistunut ja tärisevä GIF-versio olemassa olevasta emojista",
   };
 };

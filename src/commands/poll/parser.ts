@@ -18,13 +18,15 @@ type PollParseResult =
   | { readonly ok: false; readonly errorMessage: string };
 
 export class PollInputParser {
-  public static readonly USAGE_TEXT =
-    'Käyttö: `/si aanestys "Kysymys" "Vaihtoehto 1" "Vaihtoehto 2"` tai `/si aanestys Kysymys | Vaihtoehto 1 | Vaihtoehto 2`. Valinnaiset valitsimet: `--monivalinta` (`--multi`), `--anonyymi` (`--anon`).';
+  public static formatUsage(commandName = "/si"): string {
+    return `Käyttö: \`${commandName} aanestys "Kysymys" "Vaihtoehto 1" "Vaihtoehto 2"\` tai \`${commandName} aanestys Kysymys | Vaihtoehto 1 | Vaihtoehto 2\`. Valinnaiset valitsimet: \`--monivalinta\` (\`--multi\`), \`--anonyymi\` (\`--anon\`).`;
+  }
 
-  public parse(rawArgs: string): PollParseResult {
+  public parse(rawArgs: string, commandName = "/si"): PollParseResult {
+    const usageText = PollInputParser.formatUsage(commandName);
     const trimmed = rawArgs.trim();
     if (trimmed.length === 0) {
-      return { ok: false, errorMessage: PollInputParser.USAGE_TEXT };
+      return { ok: false, errorMessage: usageText };
     }
 
     const extracted = this.extractFlags(trimmed);
@@ -32,11 +34,11 @@ export class PollInputParser {
     if (parts === null) {
       return {
         ok: false,
-        errorMessage: `Virheellinen lainausmerkkien käyttö. ${PollInputParser.USAGE_TEXT}`,
+        errorMessage: `Virheellinen lainausmerkkien käyttö. ${usageText}`,
       };
     }
 
-    return this.validateParts(parts, extracted.allowMultiple, extracted.isAnonymous);
+    return this.validateParts(parts, extracted.allowMultiple, extracted.isAnonymous, usageText);
   }
 
   private extractFlags(input: string): {
@@ -120,6 +122,7 @@ export class PollInputParser {
     parts: readonly string[],
     allowMultiple: boolean,
     isAnonymous: boolean,
+    usageText: string,
   ): PollParseResult {
     const question = parts[0];
     const options = parts.slice(1);
@@ -127,7 +130,7 @@ export class PollInputParser {
     if (!question || options.length < MIN_OPTIONS) {
       return {
         ok: false,
-        errorMessage: `Anna kysymys ja vähintään ${MIN_OPTIONS} vaihtoehtoa. ${PollInputParser.USAGE_TEXT}`,
+        errorMessage: `Anna kysymys ja vähintään ${MIN_OPTIONS} vaihtoehtoa. ${usageText}`,
       };
     }
 

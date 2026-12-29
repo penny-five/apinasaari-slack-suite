@@ -13,6 +13,7 @@ const SLACK_BUTTON_TEXT_MAX = 75;
 const SLACK_ACTION_ID_MAX = 255;
 const SLACK_ALT_TEXT_MAX = 2000;
 const SLACK_MRKDWN_TEXT_MAX = 3000;
+const META_SEPARATOR = " · ";
 
 const truncateMrkdwn = (input: string, maxLength: number): string => {
   if (input.length <= maxLength) {
@@ -162,6 +163,16 @@ export const dividerBlock = (): DividerBlock => {
   return { type: "divider" };
 };
 
+export const joinMetaParts = (parts: readonly (string | undefined | null)[]): string => {
+  const nonEmpty: string[] = [];
+  for (const part of parts) {
+    if (part !== undefined && part !== null && part.trim().length > 0) {
+      nonEmpty.push(part);
+    }
+  }
+  return nonEmpty.join(META_SEPARATOR);
+};
+
 export const contextBlock = (mrkdwn: string): ContextBlock => {
   return {
     type: "context",
@@ -174,6 +185,10 @@ export const contextBlock = (mrkdwn: string): ContextBlock => {
   };
 };
 
+export const metaContextBlock = (parts: readonly (string | undefined | null)[]): ContextBlock => {
+  return contextBlock(joinMetaParts(parts));
+};
+
 export const buildJobFailureBlocks = (params: {
   readonly appEnv: string;
   readonly jobId: string;
@@ -182,9 +197,9 @@ export const buildJobFailureBlocks = (params: {
 }): readonly KnownBlock[] => {
   const safeError = truncateMrkdwn(params.errorMessage, SLACK_MRKDWN_TEXT_MAX - 6);
   return [
-    headerBlock(`Job failed: ${params.jobId}`),
+    headerBlock(`Ajastettu työ epäonnistui: ${params.jobId}`),
     sectionBlock(`\`\`\`${safeError}\`\`\``),
-    contextBlock(`env: *${params.appEnv}* | at: ${params.timestamp}`),
+    metaContextBlock([`Ympäristö: ${params.appEnv}`, `Aika: ${params.timestamp}`]),
   ];
 };
 
@@ -194,8 +209,8 @@ export const buildJobRecoveryBlocks = (params: {
   readonly timestamp: string;
 }): readonly KnownBlock[] => {
   return [
-    headerBlock(`Job recovered: ${params.jobId}`),
-    sectionBlock(`Scheduled job \`${params.jobId}\` completed successfully again.`),
-    contextBlock(`env: *${params.appEnv}* | at: ${params.timestamp}`),
+    headerBlock(`Ajastettu työ palautui: ${params.jobId}`),
+    sectionBlock(`Ajastettu työ \`${params.jobId}\` valmistui jälleen onnistuneesti.`),
+    metaContextBlock([`Ympäristö: ${params.appEnv}`, `Aika: ${params.timestamp}`]),
   ];
 };

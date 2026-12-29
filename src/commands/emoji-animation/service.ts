@@ -72,9 +72,10 @@ export class EmojiAnimationService {
         initialComment: `${versionText}. ${downloadHint}`,
       });
 
+      const botHandle = ctx.config.appEnv === "dev" ? "@SI-daddari (Dev)" : "@SI-daddari";
       await ctx.slack.respondToUrl(ctx.payload.response_url, {
         response_type: "ephemeral",
-        text: `Botti ei ole tällä kanavalla, joten ${effect.adjective} GIF emojista \`:${emojiName}:\` lähetettiin sinulle yksityisviestillä. Kutsu botti kanavalle komennolla \`/invite @SI-daddari\`, jos haluat tiedostot suoraan tälle kanavalle.`,
+        text: `Botti ei ole tällä kanavalla, joten ${effect.adjective} GIF emojista \`:${emojiName}:\` lähetettiin sinulle yksityisviestillä. Kutsu botti kanavalle komennolla \`/invite ${botHandle}\`, jos haluat tiedostot suoraan tälle kanavalle.`,
       });
     }
   }

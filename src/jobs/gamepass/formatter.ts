@@ -2,6 +2,7 @@ import { escapeSlackMrkdwn, truncateText } from "../../lib/text";
 import {
   contextBlock,
   headerBlock,
+  joinMetaParts,
   type SlackMessagePayload,
   sectionBlock,
   sectionWithImageBlock,
@@ -63,20 +64,15 @@ export class GamepassMessageFormatter {
   }
 
   private static buildMetadataLine(game: GamepassGame): string | undefined {
-    const parts: string[] = [];
+    const developer = game.developer ? escapeSlackMrkdwn(game.developer) : undefined;
+    const categories =
+      game.categories.length > 0 ? escapeSlackMrkdwn(game.categories.join(", ")) : undefined;
+    const joined = joinMetaParts([developer, categories]);
 
-    if (game.developer) {
-      parts.push(escapeSlackMrkdwn(game.developer));
-    }
-
-    if (game.categories.length > 0) {
-      parts.push(`:game_die: ${escapeSlackMrkdwn(game.categories.join(", "))}`);
-    }
-
-    if (parts.length === 0) {
+    if (joined.length === 0) {
       return undefined;
     }
 
-    return parts.join("  ·  ");
+    return joined;
   }
 }

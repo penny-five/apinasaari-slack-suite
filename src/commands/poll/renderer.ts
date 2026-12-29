@@ -2,8 +2,8 @@ import type { KnownBlock } from "@slack/types";
 import { escapeSlackMrkdwn } from "../../lib/text";
 import {
   buttonActionsBlock,
-  contextBlock,
   dividerBlock,
+  metaContextBlock,
   sectionBlock,
   sectionWithButtonBlock,
 } from "../../slack/blocks";
@@ -55,7 +55,7 @@ export class PollRenderer {
     }
 
     blocks.push(dividerBlock());
-    blocks.push(contextBlock(this.formatFooter(poll, totalVotes)));
+    blocks.push(this.buildFooterBlock(poll, totalVotes));
 
     if (!poll.isClosed) {
       blocks.push(
@@ -132,13 +132,13 @@ export class PollRenderer {
     return lines.join("\n");
   }
 
-  private formatFooter(poll: PollRecord, totalVotes: number): string {
+  private buildFooterBlock(poll: PollRecord, totalVotes: number): KnownBlock {
     const mode = poll.allowMultiple ? "Monivalinta" : "Yksivalinta";
-    const parts = [`Ääniä yhteensä: ${totalVotes}`, mode];
-    if (poll.isAnonymous) {
-      parts.push("Anonyymi");
-    }
-    parts.push(`Luoja: <@${poll.creatorUserId}>`);
-    return parts.join(" · ");
+    return metaContextBlock([
+      `Ääniä yhteensä: ${totalVotes}`,
+      mode,
+      poll.isAnonymous ? "Anonyymi" : undefined,
+      `Luoja: <@${poll.creatorUserId}>`,
+    ]);
   }
 }

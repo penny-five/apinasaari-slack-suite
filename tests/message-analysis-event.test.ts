@@ -175,7 +175,7 @@ describe("POST /slack/events reaction-triggered message analysis", () => {
     expect(clefInput.state).toContain("Osallistuja A: Milloin Suomi liittyi EU:hun?");
     expect(postedMessages).toHaveLength(1);
     expect(postedMessages[0]?.thread_ts).toBeUndefined();
-    expect(postedMessages[0]?.text).toContain("Faktantarkistus (Harhaanjohtava):");
+    expect(postedMessages[0]?.text).toContain("Faktantarkistus — Harhaanjohtava:");
     expect(postedMessages[0]?.text).toContain("https://fi.wikipedia.org/wiki/Suomi");
     expect(postedMessages[0]?.text).toContain("https://www.wikidata.org/wiki/Q33");
     expect(postedMessages[0]?.text).toContain("Luokittelu: Disinformaatio, Provokaatio");

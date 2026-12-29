@@ -2,7 +2,8 @@ import { desc, eq } from "drizzle-orm";
 import { jobRuns } from "../db/schema";
 import type { JobRegistry } from "../jobs/registry";
 import { escapeSlackMrkdwn } from "../lib/text";
-import { contextBlock, type SlackCommandResponse, sectionBlock } from "../slack/blocks";
+import { formatFinnishDateTime, instantFromIso } from "../lib/time";
+import { metaContextBlock, type SlackCommandResponse, sectionBlock } from "../slack/blocks";
 import { BaseSlashCommand } from "./base-command";
 import {
   createLiipaistuminenEffect,
@@ -47,6 +48,7 @@ export class SiCommand extends BaseSlashCommand {
   }
 
   public override async handle(ctx: CommandContext): Promise<SlackCommandResponse> {
+    const commandName = this.resolveCommandName(ctx);
     const trimmed = ctx.payload.text.trim();
     const tokens = trimmed.length > 0 ? trimmed.split(/\s+/) : [];
     const firstToken = tokens[0];
@@ -58,56 +60,78 @@ export class SiCommand extends BaseSlashCommand {
 
     if (subcommand === "haiku") {
       const rawSubject = firstToken ? trimmed.slice(firstToken.length) : "";
-      return this.handleHaiku(ctx, rawSubject);
+      return this.handleHaiku(ctx, commandName, rawSubject);
     }
 
     if (subcommand === "aanestys" || subcommand === "poll") {
       const rawPollArgs = firstToken ? trimmed.slice(firstToken.length) : "";
-      return this.handlePoll(ctx, rawPollArgs);
+      return this.handlePoll(ctx, commandName, rawPollArgs);
     }
 
     const effect = this.emojiAnimationEffects.find((entry) => {
       return entry.subcommand === subcommand;
     });
     if (effect !== undefined) {
-      return this.handleEmojiAnimation(ctx, effect, tokens.slice(1));
+      return this.handleEmojiAnimation(ctx, commandName, effect, tokens.slice(1));
     }
 
     if (subcommand === "help") {
-      return this.buildHelpResponse();
+      return this.buildHelpResponse(commandName);
     }
 
     return {
       response_type: "ephemeral",
-      text: `Tuntematon alikomento \`${subcommand}\`. Katso käytettävissä olevat komennot komennolla \`/si help\`.`,
+      text: `Tuntematon alikomento \`${subcommand}\`. Katso käytettävissä olevat komennot komennolla \`${commandName} help\`.`,
     };
   }
 
-  private buildHelpResponse(): SlackCommandResponse {
+  private resolveCommandName(ctx: CommandContext): string {
+    const incoming = ctx.payload.command.trim();
+    if (incoming.length > 0) {
+      return incoming;
+    }
+    return this.command;
+  }
+
+  private formatJobStatus(status: string): string {
+    if (status === "success") {
+      return "onnistui";
+    }
+    if (status === "error") {
+      return "epäonnistui";
+    }
+    return status;
+  }
+
+  private buildHelpResponse(commandName: string): SlackCommandResponse {
     const effectCommands = this.emojiAnimationEffects.map((effect) => {
-      return `\`/si ${effect.subcommand} :emoji:\``;
+      return `\`${commandName} ${effect.subcommand} :emoji:\``;
     });
     const effectLines = this.emojiAnimationEffects.map((effect) => {
-      return `• \`/si ${effect.subcommand} :emoji:\` — ${effect.helpDescription}`;
+      return `• \`${commandName} ${effect.subcommand} :emoji:\` — ${effect.helpDescription}`;
     });
     const lines = [
       "*SI-daddari*",
-      "• `/si status` — näytä viimeisimmät ajastettujen bottien ajot",
+      `• \`${commandName} status\` — näytä ajastettujen bottien viimeisimmät ajot`,
       ...effectLines,
-      "• `/si haiku <aihe>` — kirjoita suomenkielinen haikuruno annetusta aiheesta",
-      '• `/si aanestys "Kysymys" "Vaihtoehto 1" "Vaihtoehto 2"` — luo äänestys kanavalle (`--monivalinta`, `--anonyymi`)',
-      "• `/si help` — näytä käytettävissä olevat komennot",
+      `• \`${commandName} haiku <aihe>\` — kirjoita suomenkielinen haikuruno annetusta aiheesta`,
+      `• \`${commandName} aanestys "Kysymys" "Vaihtoehto 1" "Vaihtoehto 2"\` — luo äänestys kanavalle (\`--monivalinta\`, \`--anonyymi\`)`,
+      `• \`${commandName} help\` — näytä käytettävissä olevat komennot`,
     ];
 
     return {
       response_type: "ephemeral",
-      text: `SI-daddari-komennot: \`/si status\`, ${effectCommands.join(", ")}, \`/si haiku <aihe>\`, \`/si aanestys\`, \`/si help\``,
+      text: `SI-daddari-komennot: \`${commandName} status\`, ${effectCommands.join(", ")}, \`${commandName} haiku <aihe>\`, \`${commandName} aanestys "Kysymys" "Vaihtoehto 1" "Vaihtoehto 2"\`, \`${commandName} help\``,
       blocks: [sectionBlock(lines.join("\n"))],
     };
   }
 
-  private handlePoll(ctx: CommandContext, rawArgs: string): SlackCommandResponse {
-    const parsed = this.pollParser.parse(rawArgs);
+  private handlePoll(
+    ctx: CommandContext,
+    commandName: string,
+    rawArgs: string,
+  ): SlackCommandResponse {
+    const parsed = this.pollParser.parse(rawArgs, commandName);
     if (!parsed.ok) {
       return {
         response_type: "ephemeral",
@@ -119,16 +143,20 @@ export class SiCommand extends BaseSlashCommand {
 
     return {
       response_type: "ephemeral",
-      text: `Luodaan äänestystä "${escapeSlackMrkdwn(parsed.data.question)}"...`,
+      text: `Luodaan äänestystä "${escapeSlackMrkdwn(parsed.data.question)}"…`,
     };
   }
 
-  private handleHaiku(ctx: CommandContext, rawSubject: string): SlackCommandResponse {
+  private handleHaiku(
+    ctx: CommandContext,
+    commandName: string,
+    rawSubject: string,
+  ): SlackCommandResponse {
     const subject = HaikuGenerator.normalizeSubject(rawSubject);
     if (subject.length === 0) {
       return {
         response_type: "ephemeral",
-        text: "Käyttö: `/si haiku <aihe>` (esim. `/si haiku syksyinen metsä`).",
+        text: `Käyttö: \`${commandName} haiku <aihe>\` (esim. \`${commandName} haiku syksyinen metsä\`).`,
       };
     }
 
@@ -143,12 +171,13 @@ export class SiCommand extends BaseSlashCommand {
 
     return {
       response_type: "ephemeral",
-      text: `Kirjoitetaan haikua aiheesta "${escapeSlackMrkdwn(subject)}"...`,
+      text: `Kirjoitetaan haikua aiheesta "${escapeSlackMrkdwn(subject)}"…`,
     };
   }
 
   private handleEmojiAnimation(
     ctx: CommandContext,
+    commandName: string,
     effect: EmojiAnimationEffect,
     args: readonly string[],
   ): SlackCommandResponse {
@@ -156,7 +185,7 @@ export class SiCommand extends BaseSlashCommand {
     if (!rawEmoji || args.length > 1) {
       return {
         response_type: "ephemeral",
-        text: `Käyttö: \`/si ${effect.subcommand} :emoji:\` (esim. \`/si ${effect.subcommand} :varhasormi:\`).`,
+        text: `Käyttö: \`${commandName} ${effect.subcommand} :emoji:\` (esim. \`${commandName} ${effect.subcommand} :varhasormi:\`).`,
       };
     }
 
@@ -164,7 +193,7 @@ export class SiCommand extends BaseSlashCommand {
     try {
       emojiName = EmojiResolver.parseEmojiName(rawEmoji);
     } catch (error) {
-      let message = `Anna kelvollinen \`#apinasaari\`-emojin nimi, esim. \`/si ${effect.subcommand} :varhasormi:\`.`;
+      let message = `Anna kelvollinen Slack-emojin nimi, esim. \`${commandName} ${effect.subcommand} :varhasormi:\`.`;
       if (error instanceof EmojiAnimationUserError) {
         message = error.message;
       }
@@ -178,7 +207,7 @@ export class SiCommand extends BaseSlashCommand {
 
     return {
       response_type: "ephemeral",
-      text: `Luodaan ${effect.adjectivePartitive} GIF-versiota emojista \`:${emojiName}:\`...`,
+      text: `Luodaan ${effect.adjectivePartitive} GIF-versiota emojista \`:${emojiName}:\`…`,
     };
   }
 
@@ -195,18 +224,26 @@ export class SiCommand extends BaseSlashCommand {
       if (!latest) {
         lines.push(`• \`${job.id}\`: ei vielä tallennettuja ajoja`);
       } else {
+        const statusLabel = this.formatJobStatus(latest.status);
+        const finishedLabel = formatFinnishDateTime(
+          instantFromIso(latest.finishedAt),
+          ctx.config.timeZone,
+        );
         lines.push(
-          `• \`${job.id}\`: *${latest.status}* (${latest.finishedAt}, julkaistu: ${latest.itemsAnnounced})`,
+          `• \`${job.id}\`: *${statusLabel}* (${finishedLabel}, julkaistu: ${latest.itemsAnnounced})`,
         );
       }
     }
 
     return {
       response_type: "ephemeral",
-      text: `SI-daddari (${ctx.config.appEnv}) tila`,
+      text: `SI-daddarin (${ctx.config.appEnv}) tila`,
       blocks: [
         sectionBlock(`*SI-daddari* (\`${ctx.config.appEnv}\`)\n${lines.join("\n")}`),
-        contextBlock(`Alue: ${ctx.config.storeRegion} | Aikavyöhyke: ${ctx.config.timeZone}`),
+        metaContextBlock([
+          `Alue: ${ctx.config.storeRegion}`,
+          `Aikavyöhyke: ${ctx.config.timeZone}`,
+        ]),
       ],
     };
   }

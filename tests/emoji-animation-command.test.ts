@@ -210,7 +210,7 @@ describe("/si emoji animation slash commands", () => {
     expect(response.status).toBe(200);
     const ack = (await response.json()) as { response_type: string; text: string };
     expect(ack.response_type).toBe("ephemeral");
-    expect(ack.text).toContain("vince-approksimoitua");
+    expect(ack.text).toContain("Vince-approksimoitua");
     expect(ack.text).toContain(":spede:");
 
     await harness.flush();
@@ -265,10 +265,10 @@ describe("/si emoji animation slash commands", () => {
     });
     const helpRes = await app.fetch(helpReq, { ...env, DRY_RUN: "false" });
     const helpBody = (await helpRes.json()) as { text: string };
-    expect(helpBody.text).toContain("/si pomputin :emoji:");
-    expect(helpBody.text).toContain("/si vince :emoji:");
-    expect(helpBody.text).toContain("/si partytin :emoji:");
-    expect(helpBody.text).toContain("/si liipaistuminen :emoji:");
+    expect(helpBody.text).toContain("/dev-si pomputin :emoji:");
+    expect(helpBody.text).toContain("/dev-si vince :emoji:");
+    expect(helpBody.text).toContain("/dev-si partytin :emoji:");
+    expect(helpBody.text).toContain("/dev-si liipaistuminen :emoji:");
 
     const missingPomputinReq = await createSignedCommandRequest({
       command: "/dev-si",
@@ -276,7 +276,7 @@ describe("/si emoji animation slash commands", () => {
     });
     const missingPomputinRes = await app.fetch(missingPomputinReq, { ...env, DRY_RUN: "false" });
     const missingPomputinBody = (await missingPomputinRes.json()) as { text: string };
-    expect(missingPomputinBody.text).toContain("/si pomputin :emoji:");
+    expect(missingPomputinBody.text).toContain("/dev-si pomputin :emoji:");
 
     const missingVinceReq = await createSignedCommandRequest({
       command: "/dev-si",
@@ -284,7 +284,7 @@ describe("/si emoji animation slash commands", () => {
     });
     const missingVinceRes = await app.fetch(missingVinceReq, { ...env, DRY_RUN: "false" });
     const missingVinceBody = (await missingVinceRes.json()) as { text: string };
-    expect(missingVinceBody.text).toContain("/si vince :emoji:");
+    expect(missingVinceBody.text).toContain("/dev-si vince :emoji:");
 
     const harness = createExecutionContextHarness();
     const unknownReq = await createSignedCommandRequest({

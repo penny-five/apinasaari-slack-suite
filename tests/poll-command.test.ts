@@ -201,7 +201,7 @@ describe("/si aanestys polls and /slack/interactions", () => {
     const invalidRes = await app.fetch(invalidReq, { ...env, DRY_RUN: "false" });
     const invalidBody = (await invalidRes.json()) as { response_type: string; text: string };
     expect(invalidBody.response_type).toBe("ephemeral");
-    expect(invalidBody.text).toContain("/si aanestys");
+    expect(invalidBody.text).toContain("/dev-si aanestys");
 
     const createHarness = createExecutionContextHarness();
     const multiReq = await createSignedRequest("/slack/commands", {

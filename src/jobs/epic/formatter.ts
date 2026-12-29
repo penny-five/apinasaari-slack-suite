@@ -1,8 +1,9 @@
 import { escapeSlackMrkdwn, truncateText } from "../../lib/text";
 import { formatFinnishDateTime, instantFromIso } from "../../lib/time";
 import {
-  contextBlock,
   headerBlock,
+  joinMetaParts,
+  metaContextBlock,
   type SlackMessagePayload,
   sectionBlock,
   sectionWithImageBlock,
@@ -34,7 +35,7 @@ export class EpicMessageFormatter {
       unfurl_links: false,
       unfurl_media: false,
       blocks: [
-        contextBlock(`Uusi ilmainen peli Epic Storessa  ·  Voimassa ${promoEndLabel} asti`),
+        metaContextBlock(["Uusi ilmainen peli Epic Storessa", `Voimassa ${promoEndLabel} asti`]),
         headerBlock(truncateText(offer.title, this.maxHeaderLength)),
         bodySection,
         urlButtonActionsBlock("Lunasta Epic Storessa", offer.storeUrl, "epic_open_store"),
@@ -72,10 +73,7 @@ export class EpicMessageFormatter {
 
   private static buildMetadataLine(offer: EpicFreeOffer): string {
     const priceText = EpicMessageFormatter.buildPriceText(offer.originalPriceLabel);
-    if (!offer.seller) {
-      return priceText;
-    }
-
-    return `${priceText}  ·  ${escapeSlackMrkdwn(offer.seller)}`;
+    const seller = offer.seller ? escapeSlackMrkdwn(offer.seller) : undefined;
+    return joinMetaParts([priceText, seller]);
   }
 }

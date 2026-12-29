@@ -176,7 +176,7 @@ describe("EpicJob", () => {
 
     expect(hadesMsg?.username).toBe("Ebin Store");
     expect(hadesMsg?.icon_emoji).toBe(":epic-games-bot:");
-    expect(hadesBlocks).toContain("Voimassa 7.1. klo 18:00 asti");
+    expect(hadesBlocks).toContain("Voimassa 7.1. klo 18.00 asti");
     expect(hadesBlocks).toContain("~€24.99~ *ILMANEN*");
     expect(hadesBlocks).toContain("Supergiant Games");
     expect(hadesBlocks).toContain("https://store.epicgames.com/p/hades");

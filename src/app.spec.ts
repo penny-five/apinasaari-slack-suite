@@ -117,7 +117,7 @@ describe("WorkerApp HTTP endpoints", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { response_type: string; text: string };
     expect(body.response_type).toBe("ephemeral");
-    expect(body.text).toContain("SI-daddari (dev) tila");
+    expect(body.text).toContain("SI-daddarin (dev) tila");
   });
 
   it("requires a valid bearer token on POST /dev/jobs/:id", async () => {

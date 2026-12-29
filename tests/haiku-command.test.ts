@@ -123,6 +123,10 @@ describe("/si haiku slash command", () => {
       text: 'Haiku aiheesta "kesäinen sauna":\nLöyly nousee taas\nkoivu tuoksuu iltaan päin\njärvi tyyntyy jo',
     });
     expect(recorded[0]?.blocks).toHaveLength(2);
+    expect(recorded[0]?.blocks?.[1]).toMatchObject({
+      type: "context",
+      elements: [{ text: "Aihe: kesäinen sauna · Pyytäjä: <@U123456>" }],
+    });
   });
 
   it("reports ephemeral error via response_url when Workers AI fails", async () => {
@@ -161,7 +165,7 @@ describe("/si haiku slash command", () => {
     });
     const helpRes = await app.fetch(helpReq, { ...env, DRY_RUN: "false" });
     const helpBody = (await helpRes.json()) as { text: string };
-    expect(helpBody.text).toContain("/si haiku <aihe>");
+    expect(helpBody.text).toContain("/dev-si haiku <aihe>");
 
     const emptyReq = await createSignedCommandRequest({
       command: "/dev-si",
@@ -170,7 +174,7 @@ describe("/si haiku slash command", () => {
     const emptyRes = await app.fetch(emptyReq, { ...env, DRY_RUN: "false" });
     const emptyBody = (await emptyRes.json()) as { response_type: string; text: string };
     expect(emptyBody.response_type).toBe("ephemeral");
-    expect(emptyBody.text).toContain("/si haiku <aihe>");
+    expect(emptyBody.text).toContain("/dev-si haiku <aihe>");
 
     const tooLongReq = await createSignedCommandRequest({
       command: "/dev-si",

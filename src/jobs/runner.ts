@@ -2,7 +2,12 @@ import type { RuntimeConfig } from "../config/env";
 import type { Database } from "../db/client";
 import { formatErrorMessage } from "../lib/error";
 import type { AppLogger } from "../lib/logger";
-import { elapsedMilliseconds, instantFromIso, nowInstant } from "../lib/time";
+import {
+  elapsedMilliseconds,
+  formatFinnishDateTime,
+  instantFromIso,
+  nowInstant,
+} from "../lib/time";
 import { buildJobFailureBlocks, buildJobRecoveryBlocks } from "../slack/blocks";
 import type { SlackClient } from "../slack/client";
 import type { BaseScheduledJob } from "./base-job";
@@ -85,7 +90,7 @@ export class JobRunner {
       const durationMs = Math.max(0, elapsedMilliseconds(finishedInstant, executionStart));
       let alertSent = false;
       if (previousRun?.status === "error") {
-        alertSent = await this.sendRecoveryAlert(job.id, finishedAt);
+        alertSent = await this.sendRecoveryAlert(job.id, finishedInstant);
       }
 
       await this.runStore.record({
@@ -181,7 +186,7 @@ export class JobRunner {
       this.logger.error({ jobId, durationMs, error: errorMessage }, "job.failed");
     }
 
-    const alertSent = await this.maybeSendFailureAlert(jobId, errorMessage, now, finishedAt);
+    const alertSent = await this.maybeSendFailureAlert(jobId, errorMessage, now, finishedInstant);
 
     await this.runStore.record({
       jobId,
@@ -224,7 +229,7 @@ export class JobRunner {
     jobId: string,
     errorMessage: string,
     now: Temporal.Instant,
-    finishedAt: string,
+    finishedInstant: Temporal.Instant,
   ): Promise<boolean> {
     try {
       const shouldAlert = await this.shouldSendFailureAlert(jobId, now);
@@ -232,14 +237,15 @@ export class JobRunner {
         return false;
       }
 
+      const timestamp = formatFinnishDateTime(finishedInstant, this.config.timeZone);
       await this.slack.postMessage({
         channel: this.config.channels.alert,
-        text: `[${this.config.appEnv}] Job failed: ${jobId} - ${errorMessage}`,
+        text: `[${this.config.appEnv}] Ajastettu työ epäonnistui: ${jobId} — ${errorMessage}`,
         blocks: buildJobFailureBlocks({
           appEnv: this.config.appEnv,
           jobId,
           errorMessage,
-          timestamp: finishedAt,
+          timestamp,
         }),
       });
       return true;
@@ -252,15 +258,19 @@ export class JobRunner {
     }
   }
 
-  private async sendRecoveryAlert(jobId: string, finishedAt: string): Promise<boolean> {
+  private async sendRecoveryAlert(
+    jobId: string,
+    finishedInstant: Temporal.Instant,
+  ): Promise<boolean> {
     try {
+      const timestamp = formatFinnishDateTime(finishedInstant, this.config.timeZone);
       await this.slack.postMessage({
         channel: this.config.channels.alert,
-        text: `[${this.config.appEnv}] Job recovered: ${jobId}`,
+        text: `[${this.config.appEnv}] Ajastettu työ palautui: ${jobId}`,
         blocks: buildJobRecoveryBlocks({
           appEnv: this.config.appEnv,
           jobId,
-          timestamp: finishedAt,
+          timestamp,
         }),
       });
       return true;

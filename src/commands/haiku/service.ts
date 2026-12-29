@@ -1,5 +1,5 @@
 import { escapeSlackMrkdwn } from "../../lib/text";
-import { contextBlock, sectionBlock } from "../../slack/blocks";
+import { metaContextBlock, sectionBlock } from "../../slack/blocks";
 import type { CommandContext } from "../types";
 import { HaikuGenerator } from "./generator";
 
@@ -18,7 +18,7 @@ export class HaikuService {
       ctx.logger.error({ subject, err: error }, "haiku.failed");
       await ctx.slack.safeRespondEphemeral(
         ctx.payload.response_url,
-        "Haikun luominen epäonnistui. Yritä hetken päästä uudelleen.",
+        "Haikun luonti epäonnistui. Yritä hetken päästä uudelleen.",
         "haiku.response_url_failed",
       );
     }
@@ -36,7 +36,7 @@ export class HaikuService {
       text: `Haiku aiheesta "${subject}":\n${haiku}`,
       blocks: [
         sectionBlock(quotedHaiku),
-        contextBlock(`Aihe: ${escapedSubject} | Pyytäjä: <@${ctx.payload.user_id}>`),
+        metaContextBlock([`Aihe: ${escapedSubject}`, `Pyytäjä: <@${ctx.payload.user_id}>`]),
       ],
     });
   }

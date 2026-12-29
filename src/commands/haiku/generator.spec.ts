@@ -23,7 +23,7 @@ describe("HaikuGenerator", () => {
       choices: [
         {
           message: {
-            content: '```\n"Aamun sumussa\nkahvi höyryää hiljaa\nsyksy hengittää"\n```',
+            content: '```\n"Aamun sumussa!\nkahvi höyryää hiljaa\nsyksy hengittää!"\n```',
           },
         },
       ],

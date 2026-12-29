@@ -18,9 +18,10 @@ export class CommandRegistry {
     });
 
     if (!handler) {
+      const helpCommand = normalized.startsWith("/dev-") ? "/dev-si help" : "/si help";
       return {
         response_type: "ephemeral",
-        text: `Tuntematon komento \`${ctx.payload.command}\`. Katso käytettävissä olevat komennot komennolla \`/si help\`.`,
+        text: `Tuntematon komento \`${ctx.payload.command}\`. Katso käytettävissä olevat komennot komennolla \`${helpCommand}\`.`,
       };
     }
 

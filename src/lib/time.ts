@@ -27,5 +27,5 @@ export const formatFinnishDateTime = (instant: Temporal.Instant, timeZone: strin
   const zoned = toZonedDateTime(instant, timeZone);
   const hours = String(zoned.hour).padStart(2, "0");
   const minutes = String(zoned.minute).padStart(2, "0");
-  return `${zoned.day}.${zoned.month}. klo ${hours}:${minutes}`;
+  return `${zoned.day}.${zoned.month}. klo ${hours}.${minutes}`;
 };

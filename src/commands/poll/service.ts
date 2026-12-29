@@ -48,9 +48,10 @@ export class PollService {
 
   private async reportCreateFailure(ctx: CommandContext, error: unknown): Promise<void> {
     if (error instanceof SlackApiError && CHANNEL_ACCESS_ERRORS.has(error.errorCode)) {
+      const botHandle = ctx.config.appEnv === "dev" ? "@SI-daddari (Dev)" : "@SI-daddari";
       await ctx.slack.safeRespondEphemeral(
         ctx.payload.response_url,
-        "Botti ei ole tällä kanavalla, joten äänestystä ei voitu julkaista. Kutsu botti kanavalle komennolla `/invite @SI-daddari`.",
+        `Botti ei ole tällä kanavalla, joten äänestystä ei voitu julkaista. Kutsu botti kanavalle komennolla \`/invite ${botHandle}\`.`,
         "poll.create_channel_error_response_failed",
       );
       return;

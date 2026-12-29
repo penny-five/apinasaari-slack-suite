@@ -102,7 +102,7 @@ describe("JobRunner, D1 persistence, and alert throttling", () => {
     expect(first.alertSent).toBe(true);
     expect(postedBodies).toHaveLength(1);
     expect(postedBodies[0]?.channel).toBe(config.channels.alert);
-    expect(postedBodies[0]?.text).toContain("Job failed: flaky-test-job");
+    expect(postedBodies[0]?.text).toContain("Ajastettu työ epäonnistui: flaky-test-job");
 
     const second = await runner.run(flakyJob, {
       now: instantFromIso("2026-12-29T11:00:00Z"),
@@ -121,7 +121,7 @@ describe("JobRunner, D1 persistence, and alert throttling", () => {
     expect(recovery.itemsAnnounced).toBe(2);
     expect(recovery.alertSent).toBe(true);
     expect(postedBodies).toHaveLength(2);
-    expect(postedBodies[1]?.text).toContain("Job recovered: flaky-test-job");
+    expect(postedBodies[1]?.text).toContain("Ajastettu työ palautui: flaky-test-job");
 
     const afterRecovery = await runner.run(flakyJob, {
       now: instantFromIso("2026-12-29T13:00:00Z"),

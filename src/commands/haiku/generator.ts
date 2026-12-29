@@ -70,6 +70,7 @@ export class HaikuGenerator {
       .join("\n")
       .replace(/^["«»„”']+/, "")
       .replace(/["«»„”']+$/, "")
+      .replace(/!+/g, "")
       .trim();
     if (joined.length === 0) {
       throw new Error("Workers AI returned an empty haiku after sanitization");

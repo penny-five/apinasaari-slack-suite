@@ -225,8 +225,8 @@ describe("GamepassJob", () => {
     expect(balatroMsg?.icon_emoji).toBe(":game-pass-bot:");
     expect(balatroMsg?.unfurl_links).toBe(false);
     expect(JSON.stringify(balatroMsg?.blocks)).toContain("Uusi peli PC Game Passissa");
-    expect(JSON.stringify(balatroMsg?.blocks)).toContain("LocalThunk");
-    expect(JSON.stringify(balatroMsg?.blocks)).toContain(":game_die: Card &amp; board, Strategy");
+    expect(JSON.stringify(balatroMsg?.blocks)).toContain("LocalThunk · Card &amp; board, Strategy");
+    expect(JSON.stringify(balatroMsg?.blocks)).not.toContain(":game_die:");
     expect(JSON.stringify(balatroMsg?.blocks)).toContain(
       "https://store-images.s-microsoft.com/boxart.jpg",
     );

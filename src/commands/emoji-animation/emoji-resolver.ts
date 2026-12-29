@@ -28,7 +28,7 @@ export class EmojiResolver {
 
     if (normalized.length === 0 || !VALID_EMOJI_NAME_PATTERN.test(normalized)) {
       throw new EmojiAnimationUserError(
-        "Anna kelvollinen `#apinasaari`-emojin nimi, esim. `:varhasormi:`.",
+        "Anna kelvollinen Slack-emojin nimi, esim. `:varhasormi:`.",
       );
     }
 
@@ -44,7 +44,7 @@ export class EmojiResolver {
 
     for (let depth = 0; depth < MAX_ALIAS_DEPTH; depth += 1) {
       if (visited.has(current)) {
-        throw new EmojiAnimationUserError(`Emoji \`:${emojiName}:\` sisältää alias-silmukan.`);
+        throw new EmojiAnimationUserError(`Emoji \`:${emojiName}:\` sisältää aliassilmukan.`);
       }
       visited.add(current);
 
@@ -65,7 +65,7 @@ export class EmojiResolver {
       current = entry.slice(ALIAS_PREFIX.length).trim().normalize("NFC").toLowerCase();
     }
 
-    throw new EmojiAnimationUserError(`Emoji \`:${emojiName}:\` alias-ketju on liian pitkä.`);
+    throw new EmojiAnimationUserError(`Emojin \`:${emojiName}:\` aliasketju on liian pitkä.`);
   }
 
   public async fetchImageBytes(url: string): Promise<Uint8Array> {
