@@ -6,8 +6,68 @@ Cloudflare Workers Slack bot suite for `#apinasaari` (scheduled bots and extensi
 
 ## Stack
 
-- **Runtime:** TypeScript 7, Hono 5, Zod 4, Pino 10, Drizzle ORM + Cloudflare D1
+- **Runtime:** TypeScript 7, Hono 5, Zod 4, Pino 10, Drizzle ORM + Cloudflare D1, `@slack/types`
 - **Quality:** pnpm 12 (supply-chain hardened, exact pins), Biome 2, Fallow 4, Lefthook + Commitlint, GitHub Actions
+
+## Architecture
+
+Single Cloudflare Worker per environment (`-dev` / `-prod`), each with its own D1 database, Slack App, and channel routing.
+
+```mermaid
+flowchart LR
+  subgraph Triggers
+    Cron["Cloudflare Cron\n0 * * * * (hourly)"]
+    SlackIn["Slack Webhooks\n/slack/commands, /slack/interactions"]
+    Http["HTTP & Dev Admin\n/health, /dev/jobs/:id"]
+  end
+
+  subgraph Worker["Cloudflare Worker (Hono + Drizzle)"]
+    App["WorkerApp\nHMAC Verifier + Router"]
+    CmdReg["CommandRegistry\n/si"]
+    Matcher["ScheduleMatcher\nEurope/Helsinki"]
+    Runner["JobRunner\nRun history + Failure/Recovery alerts"]
+
+    subgraph Bots["Scheduled Bots (BaseScheduledJob)"]
+      GP["GamepassJob\n09:00, 15:00, 21:00"]
+      Epic["EpicJob\n18:00, 19:00"]
+    end
+
+    SlackClient["SlackClient + Block Kit\n@slack/types"]
+  end
+
+  subgraph Storage["Cloudflare D1 (EU)"]
+    JobRuns[("job_runs")]
+    GpTable[("gamepass_seen_games")]
+    EpicTable[("epic_seen_offers")]
+  end
+
+  subgraph External["External APIs & Slack"]
+    MsApi["Xbox SIGL &\nDisplayCatalog API"]
+    EpicApi["Epic Games Store\nFree Promotions API"]
+    SlackApi["Slack Workspace\nBot channels + Alert channel"]
+  end
+
+  Cron --> Matcher --> Runner
+  SlackIn --> App --> CmdReg
+  Http --> App
+  App -. "dev trigger" .-> Runner
+
+  Runner --> GP
+  Runner --> Epic
+  Runner --> JobRuns
+  Runner --> SlackClient
+
+  GP --> MsApi
+  GP --> GpTable
+  GP --> SlackClient
+
+  Epic --> EpicApi
+  Epic --> EpicTable
+  Epic --> SlackClient
+
+  CmdReg --> SlackClient
+  SlackClient --> SlackApi
+```
 
 ## Local Development
 

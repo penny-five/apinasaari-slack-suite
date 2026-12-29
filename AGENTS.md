@@ -13,7 +13,9 @@ Canonical instructions for AI coding agents (Antigravity, Claude Code, Codex, et
 ## Coding Style & Enforcement
 
 - **Object-oriented + arrow-function style** is enforced via `biome.json` and `.fallowrc.json`:
-  - Prefer classes (`BaseScheduledJob`, `BaseSlashCommand`, `JobRunner`, `SlackClient`, `SlackRequestVerifier`, `ScheduleMatcher`, `WorkerApp`) for stateful/domain components.
+  - Prefer classes (`BaseScheduledJob`, `BaseSlashCommand`, `JobRunner`, `SlackClient`, `SlackRequestVerifier`, `ScheduleMatcher`, `WorkerApp`) for stateful/domain components, clients, and formatters.
+  - Inside class modules, prefer `private` / `private static` class methods over standalone module-private helper functions where appropriate (respecting Biome's `useThisInClassMethods`).
+  - Prefer early returns and explicit `if` statements over ternary expressions, especially for multi-line or complex conditions.
   - Use **Pino** (`createLogger` from `src/lib/logger.ts`) for structured logging and native **Temporal** utilities (`src/lib/time.ts`) for all date/time handling.
   - **Defensive & explicit configuration:** Never silently fall back to default values when configuration or required inputs are missing—fail loudly via Zod validation or explicit constructor/runtime guards.
   - One class per file (`noExcessiveClassesPerFile`).
