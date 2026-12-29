@@ -12,7 +12,7 @@ features:
     - command: /dev-si
       url: https://apinasaari-slack-suite-dev.<your-subdomain>.workers.dev/slack/commands
       description: SI-daddari-komennot (dev)
-      usage_hint: "[status | pomputin :emoji: | vince :emoji: | help]"
+      usage_hint: "[status | pomputin :emoji: | vince :emoji: | haiku <aihe> | help]"
       should_escape: false
 oauth_config:
   scopes:

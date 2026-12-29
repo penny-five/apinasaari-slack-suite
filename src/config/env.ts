@@ -4,6 +4,7 @@ type AppLogLevel = "fatal" | "error" | "warn" | "info" | "debug" | "trace" | "si
 
 export interface WorkerEnv {
   readonly DB: D1Database;
+  readonly AI: Ai;
   readonly APP_ENV: string;
   readonly LOCALE: unknown;
   readonly CHANNELS: unknown;

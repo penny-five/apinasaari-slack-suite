@@ -1,6 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { jobRuns } from "../db/schema";
 import type { JobRegistry } from "../jobs/registry";
+import { escapeSlackMrkdwn } from "../lib/text";
 import { contextBlock, type SlackCommandResponse, sectionBlock } from "../slack/blocks";
 import { BaseSlashCommand } from "./base-command";
 import {
@@ -11,21 +12,26 @@ import {
 import { EmojiResolver } from "./emoji-animation/emoji-resolver";
 import { EmojiAnimationUserError } from "./emoji-animation/errors";
 import { EmojiAnimationService } from "./emoji-animation/service";
+import { HaikuGenerator } from "./haiku/generator";
+import { HaikuService } from "./haiku/service";
 import type { CommandContext } from "./types";
 
 export class SiCommand extends BaseSlashCommand {
   public override readonly command = "/si";
-  public override readonly description = "SI-daddari-komennot (status, pomputin, vince, help)";
+  public override readonly description =
+    "SI-daddari-komennot (status, pomputin, vince, haiku, help)";
 
   private readonly jobRegistry: JobRegistry;
   private readonly emojiAnimationService: EmojiAnimationService;
   private readonly emojiAnimationEffects: readonly EmojiAnimationEffect[];
+  private readonly haikuService: HaikuService;
 
   public constructor(jobRegistry: JobRegistry) {
     super();
     this.jobRegistry = jobRegistry;
     this.emojiAnimationService = new EmojiAnimationService();
     this.emojiAnimationEffects = [createPomputinEffect(), createVinceEffect()];
+    this.haikuService = new HaikuService();
   }
 
   public override async handle(ctx: CommandContext): Promise<SlackCommandResponse> {
@@ -36,6 +42,11 @@ export class SiCommand extends BaseSlashCommand {
 
     if (subcommand === "status") {
       return this.handleStatus(ctx);
+    }
+
+    if (subcommand === "haiku") {
+      const rawSubject = firstToken ? trimmed.slice(firstToken.length) : "";
+      return this.handleHaiku(ctx, rawSubject);
     }
 
     const effect = this.emojiAnimationEffects.find((entry) => {
@@ -66,13 +77,38 @@ export class SiCommand extends BaseSlashCommand {
       "*SI-daddari*",
       "• `/si status` — näytä viimeisimmät ajastettujen bottien ajot",
       ...effectLines,
+      "• `/si haiku <aihe>` — kirjoita suomenkielinen haikuruno annetusta aiheesta",
       "• `/si help` — näytä käytettävissä olevat komennot",
     ];
 
     return {
       response_type: "ephemeral",
-      text: `SI-daddari-komennot: \`/si status\`, ${effectCommands.join(", ")}, \`/si help\``,
+      text: `SI-daddari-komennot: \`/si status\`, ${effectCommands.join(", ")}, \`/si haiku <aihe>\`, \`/si help\``,
       blocks: [sectionBlock(lines.join("\n"))],
+    };
+  }
+
+  private handleHaiku(ctx: CommandContext, rawSubject: string): SlackCommandResponse {
+    const subject = HaikuGenerator.normalizeSubject(rawSubject);
+    if (subject.length === 0) {
+      return {
+        response_type: "ephemeral",
+        text: "Käyttö: `/si haiku <aihe>` (esim. `/si haiku syksyinen metsä`).",
+      };
+    }
+
+    if (subject.length > HaikuGenerator.MAX_SUBJECT_LENGTH) {
+      return {
+        response_type: "ephemeral",
+        text: `Aihe on liian pitkä (enintään ${HaikuGenerator.MAX_SUBJECT_LENGTH} merkkiä). Anna lyhyempi aihe.`,
+      };
+    }
+
+    ctx.waitUntil(this.haikuService.execute(ctx, subject));
+
+    return {
+      response_type: "ephemeral",
+      text: `Kirjoitetaan haikua aiheesta "${escapeSlackMrkdwn(subject)}"...`,
     };
   }
 

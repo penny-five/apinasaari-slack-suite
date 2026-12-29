@@ -177,6 +177,7 @@ export class WorkerApp {
     const response = await this.commandRegistry.dispatch({
       payload: parsed.data,
       db,
+      ai: c.env.AI,
       slack,
       config,
       fetchFn: this.fetchFn,

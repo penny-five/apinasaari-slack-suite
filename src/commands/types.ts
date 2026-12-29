@@ -19,6 +19,7 @@ type SlackSlashCommandPayload = z.infer<typeof slackSlashCommandSchema>;
 export interface CommandContext {
   readonly payload: SlackSlashCommandPayload;
   readonly db: Database;
+  readonly ai: Ai;
   readonly slack: SlackClient;
   readonly config: RuntimeConfig;
   readonly fetchFn: typeof fetch;

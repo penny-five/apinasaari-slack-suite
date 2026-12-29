@@ -1,4 +1,3 @@
-import { formatErrorMessage } from "../../lib/error";
 import { SlackApiError } from "../../slack/errors";
 import type { CommandContext } from "../types";
 import type { EmojiAnimationEffect } from "./effects";
@@ -91,7 +90,11 @@ export class EmojiAnimationService {
         { effect: effect.subcommand, emojiName, reason: error.message },
         "emoji_animation.user_error",
       );
-      await this.safeRespondEphemeral(ctx, error.message);
+      await ctx.slack.safeRespondEphemeral(
+        ctx.payload.response_url,
+        error.message,
+        "emoji_animation.response_url_failed",
+      );
       return;
     }
 
@@ -103,23 +106,10 @@ export class EmojiAnimationService {
     if (error instanceof SlackApiError) {
       detail = ` (${error.errorCode})`;
     }
-    await this.safeRespondEphemeral(
-      ctx,
+    await ctx.slack.safeRespondEphemeral(
+      ctx.payload.response_url,
       `${effect.failureSubject} emojille \`:${emojiName}:\` epäonnistui${detail}. Yritä hetken päästä uudelleen.`,
+      "emoji_animation.response_url_failed",
     );
-  }
-
-  private async safeRespondEphemeral(ctx: CommandContext, text: string): Promise<void> {
-    try {
-      await ctx.slack.respondToUrl(ctx.payload.response_url, {
-        response_type: "ephemeral",
-        text,
-      });
-    } catch (responseError) {
-      ctx.logger.error(
-        { errorMessage: formatErrorMessage(responseError) },
-        "emoji_animation.response_url_failed",
-      );
-    }
   }
 }

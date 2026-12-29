@@ -147,6 +147,14 @@ export default defineConfig(({ mode }) => {
           id: settings.d1.id,
           jurisdiction: "eu",
         }),
+        AI:
+          mode === "test"
+            ? undefined
+            : bindings.ai({
+                dev: {
+                  remote: true,
+                },
+              }),
         APP_ENV: bindings.text(appEnv),
         LOCALE: bindings.json(settings.locale),
         CHANNELS: bindings.json(settings.channels),

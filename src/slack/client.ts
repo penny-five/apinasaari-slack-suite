@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { formatErrorMessage } from "../lib/error";
 import type { AppLogger } from "../lib/logger";
 import type { SlackCommandResponse, SlackMessagePayload } from "./blocks";
 import { SlackApiError } from "./errors";
@@ -131,6 +132,21 @@ export class SlackClient {
 
     if (!response.ok) {
       throw new Error(`Slack response_url HTTP ${response.status}`);
+    }
+  }
+
+  public async safeRespondEphemeral(
+    responseUrl: string,
+    text: string,
+    errorEvent: string,
+  ): Promise<void> {
+    try {
+      await this.respondToUrl(responseUrl, {
+        response_type: "ephemeral",
+        text,
+      });
+    } catch (error) {
+      this.logger.error({ errorMessage: formatErrorMessage(error) }, errorEvent);
     }
   }
 
