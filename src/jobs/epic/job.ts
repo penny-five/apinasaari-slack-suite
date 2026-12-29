@@ -1,45 +1,138 @@
+import { chunkArray } from "../../lib/array";
 import { BaseScheduledJob } from "../base-job";
 import type { JobSchedule } from "../schedule";
 import type { JobChannelKey, JobContext, JobResult } from "../types";
+import { type EpicFreeOffer, EpicStoreClient } from "./client";
+import { EpicMessageFormatter } from "./formatter";
+import { epicSeenOffers } from "./schema";
 
-/**
- * Epic Games Store free games watcher stub.
- *
- * Epic rotates free games on Thursdays at 18:00 Europe/Helsinki (15:00/16:00 UTC
- * depending on DST). Running at 18:00 and 19:00 local time provides an automatic
- * catch-up tick on the free tier where cron invocations do not retry.
- *
- * When porting the n8n workflow:
- * 1. Add Epic-owned table(s) in `src/jobs/epic/schema.ts` and re-export from `src/db/schema.ts`.
- * 2. Fetch free promotions for `ctx.config.storeRegion` (`FI`) and validate with `zod`.
- * 3. Diff against D1; if `ctx.seed` is true, persist active offers without posting to Slack.
- * 4. Otherwise post newly available free games to `ctx.channelId` via `ctx.slack.postMessage(...)`.
- */
 export class EpicJob extends BaseScheduledJob {
   public override readonly id = "epic";
   public override readonly description =
     "Checks for newly available Epic Games Store free titles and announces them in Slack";
   public override readonly channel: JobChannelKey = "epic";
   public override readonly schedule: JobSchedule = {
-    kind: "weekly",
-    daysOfWeek: ["Thu"],
+    kind: "daily",
     hours: [18, 19],
   };
 
   public override async run(ctx: JobContext): Promise<JobResult> {
+    const client = new EpicStoreClient(ctx.fetchFn);
+    const activeOffers = await client.fetchActiveFreeOffers(ctx.config.storeRegion, ctx.now);
+
+    if (activeOffers.length === 0) {
+      return {
+        itemsAnnounced: 0,
+        summary: "No active Epic free offers",
+        metrics: { activeCount: 0, unseenCount: 0 },
+      };
+    }
+
+    const existingRows = await ctx.db
+      .select({ offerKey: epicSeenOffers.offerKey })
+      .from(epicSeenOffers);
+    const seenKeys = new Set(existingRows.map((row) => row.offerKey));
+    const unseenOffers = activeOffers.filter((offer) => !seenKeys.has(offer.offerKey));
+    const nowIso = ctx.now.toString();
+
+    if (ctx.seed || existingRows.length === 0) {
+      return this.seedOffers(
+        ctx,
+        activeOffers.length,
+        unseenOffers,
+        nowIso,
+        existingRows.length === 0 && !ctx.seed,
+      );
+    }
+
+    if (unseenOffers.length === 0) {
+      return {
+        itemsAnnounced: 0,
+        summary: "No new Epic free offers",
+        metrics: { activeCount: activeOffers.length, unseenCount: 0 },
+      };
+    }
+
+    const formatter = new EpicMessageFormatter(ctx.config.timeZone);
+    const announced = await this.announceItems(ctx, unseenOffers, {
+      describe: (offer) => ({ itemId: offer.offerKey, title: offer.title }),
+      format: (offer) => formatter.format(ctx.channelId, offer),
+      markSeen: async (offer) => {
+        await ctx.db
+          .insert(epicSeenOffers)
+          .values(EpicJob.buildSeenOfferRow(offer, nowIso, nowIso))
+          .onConflictDoNothing();
+      },
+    });
+
+    return {
+      itemsAnnounced: announced,
+      summary: "Announced new Epic free offers",
+      metrics: {
+        activeCount: activeOffers.length,
+        unseenCount: unseenOffers.length,
+      },
+    };
+  }
+
+  private async seedOffers(
+    ctx: JobContext,
+    activeCount: number,
+    unseenOffers: readonly EpicFreeOffer[],
+    nowIso: string,
+    isColdStart: boolean,
+  ): Promise<JobResult> {
+    for (const batch of chunkArray(unseenOffers, 10)) {
+      await ctx.db
+        .insert(epicSeenOffers)
+        .values(batch.map((offer) => EpicJob.buildSeenOfferRow(offer, nowIso, null)))
+        .onConflictDoNothing();
+    }
+
     ctx.logger.info(
       {
         jobId: this.id,
-        region: ctx.config.storeRegion,
-        channelId: ctx.channelId,
-        seed: ctx.seed,
+        activeCount,
+        seededCount: unseenOffers.length,
+        coldStart: isColdStart,
       },
-      "job.epic.stub",
+      "job.epic.seeded",
     );
+
+    const metrics = {
+      activeCount,
+      seededCount: unseenOffers.length,
+      coldStart: isColdStart,
+    };
+
+    if (isColdStart) {
+      return {
+        itemsAnnounced: 0,
+        summary: "Cold-start seeded active Epic offers",
+        metrics,
+      };
+    }
 
     return {
       itemsAnnounced: 0,
-      summary: "Epic Games job stub (awaiting n8n workflow port)",
+      summary: "Seeded active Epic offers",
+      metrics,
+    };
+  }
+
+  private static buildSeenOfferRow(
+    offer: EpicFreeOffer,
+    nowIso: string,
+    announcedAt: string | null,
+  ) {
+    return {
+      offerKey: offer.offerKey,
+      offerId: offer.offerId,
+      title: offer.title,
+      promoStart: offer.promoStart,
+      promoEnd: offer.promoEnd,
+      firstSeenAt: nowIso,
+      announcedAt,
     };
   }
 }
