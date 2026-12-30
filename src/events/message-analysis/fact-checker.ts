@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  type ChatToolCall,
   extractChatCompletionContent,
   extractChatCompletionTurn,
   parseAiJsonOutput,
@@ -138,38 +139,43 @@ export class FactChecker {
       }
 
       rounds += 1;
-      messages.push({
-        role: "assistant",
-        content: turn.content,
-        tool_calls: turn.toolCalls.map((call) => {
-          return {
-            id: call.id,
-            type: "function" as const,
-            function: {
-              name: call.name,
-              arguments: call.argumentsJson,
-            },
-          };
-        }),
-      });
-
-      const outputs = await Promise.all(
-        turn.toolCalls.map((call) => toolkit.executeToolCall(call)),
-      );
-      for (let index = 0; index < turn.toolCalls.length; index += 1) {
-        const call = turn.toolCalls[index];
-        const output = outputs[index];
-        if (call !== undefined && output !== undefined) {
-          messages.push({
-            role: "tool",
-            tool_call_id: call.id,
-            content: output,
-          });
-        }
-      }
+      await this.executeToolTurn(messages, toolkit, turn.content, turn.toolCalls);
     }
 
     return rounds;
+  }
+
+  private async executeToolTurn(
+    messages: ChatCompletionMessageParam[],
+    toolkit: EvidenceToolkit,
+    content: string | null,
+    toolCalls: readonly ChatToolCall[],
+  ): Promise<void> {
+    messages.push({
+      role: "assistant",
+      content,
+      tool_calls: toolCalls.map((call) => ({
+        id: call.id,
+        type: "function" as const,
+        function: {
+          name: call.name,
+          arguments: call.argumentsJson,
+        },
+      })),
+    });
+
+    const outputs = await Promise.all(toolCalls.map((call) => toolkit.executeToolCall(call)));
+    for (let index = 0; index < toolCalls.length; index += 1) {
+      const call = toolCalls[index];
+      const output = outputs[index];
+      if (call !== undefined && output !== undefined) {
+        messages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: output,
+        });
+      }
+    }
   }
 
   private async synthesizeVerdict(

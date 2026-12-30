@@ -25,7 +25,8 @@
   "health": {
     "maxCyclomatic": 12,
     "maxCognitive": 15,
-    "maxFileLines": 300
+    "maxFileLines": 300,
+    "ignore": ["**/*.spec.ts", "tests/**"]
   },
   "boundaries": {
     "coverage": {

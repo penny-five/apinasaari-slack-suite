@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -40,6 +42,10 @@ jobs:
 
       - name: Fallow dead code, complexity & architecture check
         run: pnpm run dead-code
+
+      - name: Fallow PR audit
+        if: github.event_name == 'pull_request'
+        run: pnpm exec fallow audit --base "origin/${{ github.base_ref }}"
 
       - name: Unit & Workers runtime tests
         run: pnpm run test

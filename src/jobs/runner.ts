@@ -14,7 +14,7 @@ import type { BaseScheduledJob } from "./base-job";
 import { PartialJobFailureError } from "./errors";
 import { JobRunStore } from "./run-store";
 import { ScheduleMatcher } from "./schedule";
-import type { JobMetrics } from "./types";
+import type { JobMetrics, JobResult } from "./types";
 
 interface JobRunnerDependencies {
   readonly db: Database;
@@ -85,53 +85,57 @@ export class JobRunner {
         fetchFn: this.fetchFn,
       });
 
-      const finishedInstant = nowInstant();
-      const finishedAt = finishedInstant.toString();
-      const durationMs = Math.max(0, elapsedMilliseconds(finishedInstant, executionStart));
-      let alertSent = false;
-      if (previousRun?.status === "error") {
-        alertSent = await this.sendRecoveryAlert(job.id, finishedInstant);
-      }
-
-      await this.runStore.record({
-        jobId: job.id,
-        status: "success",
+      return this.handleSuccess(
+        job.id,
         startedAt,
-        finishedAt,
-        durationMs,
-        itemsAnnounced: result.itemsAnnounced,
-        errorMessage: null,
-        alertSent,
-      });
-
-      const completedLog = {
-        jobId: job.id,
-        durationMs,
-        itemsAnnounced: result.itemsAnnounced,
-        summary: result.summary,
-        seed: options.seed,
-      };
-      if (result.metrics) {
-        this.logger.info({ ...completedLog, metrics: result.metrics }, "job.completed");
-      } else {
-        this.logger.info(completedLog, "job.completed");
-      }
-
-      const baseOutcome: JobRunOutcome = {
-        jobId: job.id,
-        status: "success",
-        durationMs,
-        itemsAnnounced: result.itemsAnnounced,
-        summary: result.summary,
-        alertSent,
-      };
-      if (result.metrics) {
-        return { ...baseOutcome, metrics: result.metrics };
-      }
-      return baseOutcome;
+        executionStart,
+        options.seed,
+        previousRun?.status === "error",
+        result,
+      );
     } catch (error) {
       return this.handleFailure(job.id, startedAt, executionStart, options.now, error);
     }
+  }
+
+  private async handleSuccess(
+    jobId: string,
+    startedAt: string,
+    executionStart: Temporal.Instant,
+    seed: boolean,
+    hadPreviousError: boolean,
+    result: JobResult,
+  ): Promise<JobRunOutcome> {
+    const finishedInstant = nowInstant();
+    const durationMs = Math.max(0, elapsedMilliseconds(finishedInstant, executionStart));
+    let alertSent = false;
+    if (hadPreviousError) {
+      alertSent = await this.sendRecoveryAlert(jobId, finishedInstant);
+    }
+
+    await this.runStore.record({
+      jobId,
+      status: "success",
+      startedAt,
+      finishedAt: finishedInstant.toString(),
+      durationMs,
+      itemsAnnounced: result.itemsAnnounced,
+      errorMessage: null,
+      alertSent,
+    });
+
+    const summary = {
+      jobId,
+      durationMs,
+      itemsAnnounced: result.itemsAnnounced,
+      summary: result.summary,
+    };
+    if (result.metrics) {
+      this.logger.info({ ...summary, seed, metrics: result.metrics }, "job.completed");
+      return { ...summary, status: "success", alertSent, metrics: result.metrics };
+    }
+    this.logger.info({ ...summary, seed }, "job.completed");
+    return { ...summary, status: "success", alertSent };
   }
 
   public async runDue(
