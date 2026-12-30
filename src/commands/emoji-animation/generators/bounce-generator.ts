@@ -53,9 +53,11 @@ export class BounceGenerator extends BaseEmojiGifGenerator {
     renderer: IndexedSpriteRenderer,
   ): AnimationFrames {
     const canvasSize = BaseEmojiGifGenerator.CANVAS_SIZE;
-    const fitScale = Math.min(MAX_BASE_WIDTH / cropped.width, MAX_BASE_HEIGHT / cropped.height);
-    const baseWidth = Math.max(1, cropped.width * fitScale);
-    const baseHeight = Math.max(1, cropped.height * fitScale);
+    const { width: baseWidth, height: baseHeight } = this.fitToBox(
+      cropped,
+      MAX_BASE_WIDTH,
+      MAX_BASE_HEIGHT,
+    );
 
     const frames = BOUNCE_KEYFRAMES.map((keyframe) => {
       const frameWidth = Math.min(canvasSize, Math.max(1, baseWidth * keyframe.scaleX));

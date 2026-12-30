@@ -83,7 +83,6 @@ const SYSTEM_PROMPT = [
 
 export class MessageAnalyzer {
   public static readonly MODEL = ANALYSIS_MODEL;
-  public static readonly MAX_DISPLAYED_TAGS = MAX_DISPLAYED_TAGS;
 
   public async analyze(ai: Ai, input: MessageAnalyzerInput): Promise<MessageAnalysisIntake> {
     const normalizedText = normalizePromptText(input.text, MAX_TEXT_LENGTH);

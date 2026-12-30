@@ -6,7 +6,7 @@ Cloudflare Workers Slack bot suite for `#apinasaari` (scheduled bots, slash comm
 
 ## Stack
 
-- **Runtime:** TypeScript 7, Hono 5, Zod 4, Pino 10, Drizzle ORM + Cloudflare D1, Cloudflare Workers AI (`@cf/cloudflare/clef-flash`, `@cf/zai-org/glm-4.7-flash`, `@cf/google/gemma-4-26b-a4b-it`), `imagescript`, `@slack/types`
+- **Runtime:** TypeScript 7, Hono 5, Zod 4, Pino 10, Drizzle ORM + Cloudflare D1, Cloudflare Workers AI (`@cf/openai/gpt-oss-120b`, `@cf/google/gemma-4-26b-a4b-it`), `imagescript`, `@slack/types`
 - **Quality:** pnpm 12 (supply-chain hardened, exact pins), Biome 2, Fallow 4, Lefthook + Commitlint, GitHub Actions
 
 ## Architecture
@@ -45,7 +45,7 @@ flowchart LR
   end
 
   subgraph External["Cloudflare AI, External APIs & Slack"]
-    WorkersAi["Cloudflare Workers AI\nClef-flash + GLM-4.7-Flash + Gemma 4"]
+    WorkersAi["Cloudflare Workers AI\nGPT-OSS 120B + Gemma 4"]
     WikiApi["Fact-Check Sources\nWikipedia, Wikidata & CrossRef"]
     MsApi["Xbox SIGL &\nDisplayCatalog API"]
     EpicApi["Epic Games Store\nFree Promotions API"]

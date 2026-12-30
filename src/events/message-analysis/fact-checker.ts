@@ -89,7 +89,6 @@ const SYNTHESIS_PROMPT = [
 
 export class FactChecker {
   public static readonly MODEL = ANALYSIS_MODEL;
-  public static readonly MAX_RESEARCH_ROUNDS = MAX_RESEARCH_ROUNDS;
 
   public async verify(ai: Ai, input: FactCheckVerifyInput): Promise<FactCheckRunOutcome> {
     const messages: ChatCompletionMessageParam[] = [

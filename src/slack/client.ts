@@ -11,7 +11,6 @@ import { SlackFileUploader } from "./file-uploader";
 import {
   type SlackDownloadedFile,
   type SlackEphemeralPayload,
-  type SlackFetchedMessage,
   type SlackFileUploadOptions,
   type SlackFileUploadResult,
   type SlackMessageWithContext,
@@ -106,14 +105,6 @@ export class SlackClient {
     }
 
     await this.postSlackOk("chat.postEphemeral", payload);
-  }
-
-  public async fetchMessage(
-    channelId: string,
-    messageTs: string,
-  ): Promise<SlackFetchedMessage | null> {
-    const result = await this.fetchMessageWithContext(channelId, messageTs, 0);
-    return result ? result.message : null;
   }
 
   public async fetchMessageWithContext(

@@ -6,6 +6,8 @@ pre-commit:
       run: pnpm exec biome check --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
     typecheck:
       run: pnpm run typecheck
+    fallow:
+      run: pnpm run dead-code
 
 commit-msg:
   commands:

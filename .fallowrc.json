@@ -3,6 +3,10 @@
   "minimumVersion": "4.0.0",
   "entry": ["cloudflare.config.ts"],
   "ignorePatterns": [".cloudflare/**"],
+  "failOnParseError": true,
+  "duplication": {
+    "mode": "structural"
+  },
   "rules": {
     "unused-file": "error",
     "unused-export": "error",
@@ -24,6 +28,10 @@
     "maxFileLines": 300
   },
   "boundaries": {
+    "coverage": {
+      "requireAllFiles": true,
+      "allowUnmatched": ["*.config.ts", "tests/**", "src/**/*.spec.ts"]
+    },
     "zones": [
       { "name": "lib", "patterns": ["src/lib/**"] },
       { "name": "config", "patterns": ["src/config/**"] },

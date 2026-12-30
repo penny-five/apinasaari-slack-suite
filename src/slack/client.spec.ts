@@ -255,7 +255,7 @@ describe("SlackClient", () => {
       "1700000000.000400",
     ]);
 
-    const missing = await client.fetchMessage("C123", "1700000000.999999");
+    const missing = await client.fetchMessageWithContext("C123", "1700000000.999999", 0);
     expect(missing).toBeNull();
 
     await client.postMessage({

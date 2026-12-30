@@ -59,6 +59,18 @@ export abstract class BaseEmojiGifGenerator {
     return smallestGif;
   }
 
+  protected fitToBox(
+    cropped: RgbaImage,
+    maxWidth: number,
+    maxHeight: number,
+  ): { readonly width: number; readonly height: number } {
+    const fitScale = Math.min(maxWidth / cropped.width, maxHeight / cropped.height);
+    return {
+      width: Math.max(1, cropped.width * fitScale),
+      height: Math.max(1, cropped.height * fitScale),
+    };
+  }
+
   protected renderCenteredKeyframes(
     cropped: RgbaImage,
     renderer: IndexedSpriteRenderer,
@@ -70,9 +82,7 @@ export abstract class BaseEmojiGifGenerator {
     }[],
   ): Uint8Array[] {
     const canvasSize = BaseEmojiGifGenerator.CANVAS_SIZE;
-    const fitScale = Math.min(maxSize / cropped.width, maxSize / cropped.height);
-    const width = Math.max(1, cropped.width * fitScale);
-    const height = Math.max(1, cropped.height * fitScale);
+    const { width, height } = this.fitToBox(cropped, maxSize, maxSize);
     const centerLeft = (canvasSize - width) / 2;
     const centerBottom = (canvasSize + height) / 2;
 
