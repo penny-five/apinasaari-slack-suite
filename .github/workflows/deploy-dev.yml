@@ -13,8 +13,13 @@ permissions:
   contents: read
 
 jobs:
+  verify:
+    name: Verify
+    uses: ./.github/workflows/ci.yml
+
   deploy-dev:
     name: Deploy Dev (apinasaari-slack-suite-dev)
+    needs: verify
     runs-on: ubuntu-latest
     environment: dev
     steps:

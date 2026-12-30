@@ -11,8 +11,15 @@ permissions:
   contents: read
 
 jobs:
+  verify:
+    name: Verify
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
   deploy-prod:
     name: Deploy Prod (apinasaari-slack-suite-prod)
+    needs: verify
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: prod
     steps:
