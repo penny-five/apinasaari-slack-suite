@@ -223,6 +223,9 @@ describe("SlackClient", () => {
                   },
                 ],
               },
+              { ts: "1700000000.000400", bot_id: "B_SI", text: "Faktantarkistus — Epätotta" },
+              { ts: "1700000000.000300", user: "U1", text: "Alkuperäinen viesti" },
+              { ts: "1700000000.000200", user: "U3", text: "   " },
             ],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
@@ -244,9 +247,13 @@ describe("SlackClient", () => {
       logger: createSilentLogger(),
     });
 
-    const found = await client.fetchMessage("C123", "1700000000.000500");
-    expect(found?.text).toBe("Testiviesti");
-    expect(found?.files).toHaveLength(1);
+    const withContext = await client.fetchMessageWithContext("C123", "1700000000.000500", 6);
+    expect(withContext?.message.text).toBe("Testiviesti");
+    expect(withContext?.message.files).toHaveLength(1);
+    expect(withContext?.contextMessages.map((msg) => msg.ts)).toEqual([
+      "1700000000.000300",
+      "1700000000.000400",
+    ]);
 
     const missing = await client.fetchMessage("C123", "1700000000.999999");
     expect(missing).toBeNull();

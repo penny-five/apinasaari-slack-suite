@@ -8,9 +8,9 @@ import type {
 import { BaseEventHandler } from "../base-handler";
 import { type EventContext, reactionAddedEventSchema } from "../types";
 import { MessageAnalysisFormatter } from "./formatter";
+import type { MessageAnalysisImage } from "./models";
 import { MessageAnalysisPipeline } from "./pipeline";
 import { MessageAnalysisStore } from "./store";
-import type { MessageAnalysisImage } from "./triage";
 
 const MAX_IMAGES_PER_MESSAGE = 3;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;

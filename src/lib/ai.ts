@@ -1,30 +1,78 @@
 import { z } from "zod";
 
+const chatToolCallSchema = z.object({
+  id: z.string().min(1).optional(),
+  type: z.string().optional(),
+  function: z.object({
+    name: z.string().min(1),
+    arguments: z.union([z.string(), z.record(z.string(), z.unknown())]).optional(),
+  }),
+});
+
 const chatCompletionResponseSchema = z.object({
   choices: z
     .array(
       z.object({
         finish_reason: z.string().nullable().optional(),
         message: z.object({
-          content: z.string().nullable(),
+          content: z.string().nullable().optional(),
+          tool_calls: z.array(chatToolCallSchema).nullable().optional(),
         }),
       }),
     )
     .min(1),
 });
 
+export interface ChatToolCall {
+  readonly id: string;
+  readonly name: string;
+  readonly argumentsJson: string;
+}
+
+interface ChatCompletionTurn {
+  readonly content: string | null;
+  readonly toolCalls: readonly ChatToolCall[];
+  readonly finishReason: string;
+}
+
+const mapRawToolCalls = (
+  rawToolCalls: readonly z.infer<typeof chatToolCallSchema>[],
+): ChatToolCall[] => {
+  return rawToolCalls.map((call, index) => {
+    const rawArgs = call.function.arguments;
+    const argumentsJson = typeof rawArgs === "string" ? rawArgs : JSON.stringify(rawArgs ?? {});
+    return {
+      id: call.id ?? `call_${index + 1}`,
+      name: call.function.name,
+      argumentsJson,
+    };
+  });
+};
+
+export const extractChatCompletionTurn = (result: unknown): ChatCompletionTurn => {
+  const parsed = chatCompletionResponseSchema.parse(result);
+  const firstChoice = parsed.choices[0];
+  const rawMessage = firstChoice?.message;
+  const finishReason = firstChoice?.finish_reason ?? "unknown";
+  const content = rawMessage?.content ?? null;
+  const toolCalls = mapRawToolCalls(rawMessage?.tool_calls ?? []);
+
+  return {
+    content,
+    toolCalls,
+    finishReason,
+  };
+};
+
 export const extractChatCompletionContent = (
   result: unknown,
   emptyErrorMessage: string,
 ): string => {
-  const parsed = chatCompletionResponseSchema.parse(result);
-  const firstChoice = parsed.choices[0];
-  const content = firstChoice?.message.content;
-  if (!content) {
-    const finishReason = firstChoice?.finish_reason ?? "unknown";
-    throw new Error(`${emptyErrorMessage} (finish_reason: ${finishReason})`);
+  const turn = extractChatCompletionTurn(result);
+  if (!turn.content) {
+    throw new Error(`${emptyErrorMessage} (finish_reason: ${turn.finishReason})`);
   }
-  return content;
+  return turn.content;
 };
 
 export const normalizePromptText = (

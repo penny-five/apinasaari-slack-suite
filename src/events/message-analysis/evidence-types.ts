@@ -1,5 +1,3 @@
-export type ClaimDomain = "general" | "science_health" | "history_politics";
-
 export interface EvidenceItem {
   readonly sourceType: "wikipedia" | "wikidata" | "crossref";
   readonly sourceLabel: string;

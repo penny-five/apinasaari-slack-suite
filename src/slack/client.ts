@@ -150,9 +150,8 @@ export class SlackClient {
     const contextMessages = messages
       .filter((message) => {
         const isEarlier = message.ts !== messageTs && Number(message.ts) < Number(messageTs);
-        const isBot = message.bot_id !== undefined || message.subtype === "bot_message";
         const hasText = (message.text?.trim().length ?? 0) > 0;
-        return isEarlier && !isBot && hasText;
+        return isEarlier && hasText;
       })
       .sort((a, b) => Number(a.ts) - Number(b.ts));
 

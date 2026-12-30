@@ -2,7 +2,7 @@ import type { KnownBlock } from "@slack/types";
 import { escapeSlackMrkdwn } from "../../lib/text";
 import { dividerBlock, joinMetaParts, metaContextBlock, sectionBlock } from "../../slack/blocks";
 import { CATEGORY_LABEL_BY_KEY, type MessageCategoryKey } from "./categories";
-import type { FactCheckResult, FactCheckVerdict } from "./fact-checker";
+import type { FactCheckResult, FactCheckVerdict } from "./models";
 
 const VERDICT_LABELS: Readonly<Record<FactCheckVerdict, string>> = {
   totta: "Totta",
@@ -67,12 +67,16 @@ export class MessageAnalysisFormatter {
     readonly plain: string;
   } {
     const label = VERDICT_LABELS[factCheck.verdict];
+    const claimPrefix = factCheck.isImplicit ? "Väite (implisiittinen):" : "Väite:";
     const mrkdwnParagraphs = [
       `*Faktantarkistus — ${label}*`,
-      `> *Väite:* ${escapeSlackMrkdwn(factCheck.claim)}`,
+      `> *${claimPrefix}* ${escapeSlackMrkdwn(factCheck.claim)}`,
       `*Arvio:* ${escapeSlackMrkdwn(factCheck.explanation)}`,
     ];
-    const plainLines = [`Faktantarkistus — ${label}: ${factCheck.claim}`, factCheck.explanation];
+    const plainLines = [
+      `Faktantarkistus — ${label} (${claimPrefix} ${factCheck.claim})`,
+      factCheck.explanation,
+    ];
 
     if (factCheck.sources.length > 0) {
       const links = joinMetaParts(

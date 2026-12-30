@@ -19,25 +19,90 @@ export interface RecordedEphemeral {
   readonly text: string;
 }
 
-export const CLEF_FAST_PATH_RESPONSE = {
-  model: "clef-flash",
-  answers: {
-    autismSpectrum: { type: "noul", noul: 0.85 },
-    masculinity: { type: "noul", noul: 0.72 },
-    satire: { type: "noul", noul: 0.1 },
-    hasFactualClaim: { type: "noul", noul: 0.2 },
-  },
+export const INTAKE_CATEGORIES_ONLY_RESPONSE = {
+  choices: [
+    {
+      finish_reason: "stop",
+      message: {
+        content: JSON.stringify({
+          categories: ["autismSpectrum", "masculinity"],
+          summaryClaim: null,
+          isImplicit: false,
+          subClaims: [],
+        }),
+      },
+    },
+  ],
 };
 
-export const CLEF_CLAIM_PATH_RESPONSE = {
-  model: "clef-flash",
-  answers: {
-    disinformation: { type: "noul", noul: 0.82 },
-    ragebait: { type: "noul", noul: 0.71 },
-    satire: { type: "noul", noul: 0.05 },
-    hasFactualClaim: { type: "noul", noul: 0.91 },
+export const AGENTIC_CLAIM_FLOW_RESPONSES = [
+  {
+    choices: [
+      {
+        finish_reason: "stop",
+        message: {
+          content: JSON.stringify({
+            categories: ["disinformation", "ragebait"],
+            summaryClaim: "Suomi liittyi Euroopan unioniin vuonna 1998.",
+            isImplicit: true,
+            subClaims: [
+              {
+                proposition: "Suomi liittyi Euroopan unioniin vuonna 1998.",
+                kind: "implicit",
+                operationalization: null,
+              },
+            ],
+          }),
+        },
+      },
+    ],
   },
-};
+  {
+    choices: [
+      {
+        finish_reason: "tool_calls",
+        message: {
+          content: null,
+          tool_calls: [
+            {
+              id: "tc_1",
+              type: "function",
+              function: {
+                name: "read_wikipedia_article",
+                arguments: JSON.stringify({ title: "Suomi", language: "fi" }),
+              },
+            },
+            {
+              id: "tc_2",
+              type: "function",
+              function: {
+                name: "search_wikidata",
+                arguments: JSON.stringify({ query: "Suomi" }),
+              },
+            },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    choices: [{ finish_reason: "stop", message: { content: "Todisteet kerätty." } }],
+  },
+  {
+    choices: [
+      {
+        finish_reason: "stop",
+        message: {
+          content: JSON.stringify({
+            verdict: "harhaanjohtava",
+            explanation: "Suomi liittyi Euroopan unioniin vuonna 1995, ei 1998.",
+            usedUrls: ["https://fi.wikipedia.org/wiki/Suomi", "https://www.wikidata.org/wiki/Q33"],
+          }),
+        },
+      },
+    ],
+  },
+] as const;
 
 export const createReactionPayload = (params: {
   readonly eventId: string;
@@ -105,7 +170,9 @@ export const createExecutionHarness = (): {
 const handleEvidenceSourceMock = (url: URL): Response | null => {
   if (url.hostname.endsWith(".wikipedia.org")) {
     if (url.searchParams.get("list") === "search") {
-      return jsonResponse({ query: { search: [{ pageid: 42, title: "Suomi" }] } });
+      return jsonResponse({
+        query: { search: [{ title: "Suomi", snippet: "Suomi liittyi EU:hun 1995." }] },
+      });
     }
     return jsonResponse({
       query: {

@@ -1,7 +1,6 @@
 import type { AppLogger } from "../../lib/logger";
-import type { EvidenceItem } from "./evidence-types";
 
-interface EvidenceClientOptions {
+export interface EvidenceClientOptions {
   readonly fetchFn: typeof fetch;
   readonly logger: AppLogger;
 }
@@ -14,6 +13,4 @@ export abstract class BaseEvidenceClient {
     this.fetchFn = options.fetchFn;
     this.logger = options.logger;
   }
-
-  public abstract lookup(queries: readonly string[]): Promise<readonly EvidenceItem[]>;
 }

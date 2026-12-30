@@ -1,12 +1,13 @@
 import type { AppLogger } from "../../lib/logger";
 import type { SlackFetchedMessage } from "../../slack/schemas";
 import type { MessageCategoryKey } from "./categories";
-import { ClaimExtractor } from "./claim-extractor";
-import { EvidenceGatherer } from "./evidence";
-import { FactChecker, type FactCheckResult } from "./fact-checker";
-import { ClefTriage, type MessageAnalysisImage } from "./triage";
+import { EvidenceToolkit } from "./evidence-toolkit";
+import { FactChecker } from "./fact-checker";
+import { MessageAnalyzer } from "./message-analyzer";
+import type { FactCheckResult, MessageAnalysisImage } from "./models";
+import { VisionDescriber } from "./vision-describer";
 
-const PIPELINE_TIMEOUT_MS = 25_000;
+const PIPELINE_TIMEOUT_MS = 27_000;
 const MAX_CONTEXT_MESSAGE_CHARS = 350;
 const MAX_TOTAL_CONTEXT_CHARS = 2000;
 
@@ -25,13 +26,13 @@ interface PipelineRunResult {
 }
 
 export class MessageAnalysisPipeline {
-  private readonly triage: ClefTriage;
-  private readonly claimExtractor: ClaimExtractor;
+  private readonly visionDescriber: VisionDescriber;
+  private readonly analyzer: MessageAnalyzer;
   private readonly factChecker: FactChecker;
 
   public constructor() {
-    this.triage = new ClefTriage();
-    this.claimExtractor = new ClaimExtractor();
+    this.visionDescriber = new VisionDescriber();
+    this.analyzer = new MessageAnalyzer();
     this.factChecker = new FactChecker();
   }
 
@@ -76,13 +77,7 @@ export class MessageAnalysisPipeline {
         continue;
       }
 
-      const speakerId = message.user ?? "unknown";
-      let speakerLabel = speakerLabels.get(speakerId);
-      if (!speakerLabel) {
-        speakerLabel = `Osallistuja ${String.fromCharCode(65 + (speakerLabels.size % 26))}`;
-        speakerLabels.set(speakerId, speakerLabel);
-      }
-
+      const speakerLabel = MessageAnalysisPipeline.resolveSpeakerLabel(message, speakerLabels);
       const line = `${speakerLabel}: ${text.slice(0, MAX_CONTEXT_MESSAGE_CHARS)}`;
       if (totalChars + line.length > MAX_TOTAL_CONTEXT_CHARS) {
         break;
@@ -94,48 +89,72 @@ export class MessageAnalysisPipeline {
     return lines;
   }
 
+  private static resolveSpeakerLabel(
+    message: SlackFetchedMessage,
+    speakerLabels: Map<string, string>,
+  ): string {
+    if (message.bot_id !== undefined || message.subtype === "bot_message") {
+      return "Botti";
+    }
+
+    const speakerId = message.user ?? "unknown";
+    const existing = speakerLabels.get(speakerId);
+    if (existing !== undefined) {
+      return existing;
+    }
+
+    const created = `Osallistuja ${String.fromCharCode(65 + (speakerLabels.size % 26))}`;
+    speakerLabels.set(speakerId, created);
+    return created;
+  }
+
   public async run(params: PipelineRunParams): Promise<PipelineRunResult> {
     return this.runWithTimeout(this.execute(params), PIPELINE_TIMEOUT_MS);
   }
 
   private async execute(params: PipelineRunParams): Promise<PipelineRunResult> {
-    const contentInput = {
+    const imageDescription = await this.visionDescriber.describe(params.ai, params.images);
+    const intake = await this.analyzer.analyze(params.ai, {
       ...(params.text !== undefined ? { text: params.text } : {}),
-      images: params.images,
+      ...(imageDescription !== undefined ? { imageDescription } : {}),
       ...(params.contextLines.length > 0 ? { contextLines: params.contextLines } : {}),
-    };
-    const triage = await this.triage.evaluate(params.ai, contentInput);
+    });
+
     params.logger.info(
       {
-        categories: triage.categories,
-        shouldFactCheck: triage.shouldFactCheck,
-        factualClaimProbability: triage.factualClaimProbability,
-        satireProbability: triage.satireProbability,
+        categories: intake.categories,
+        summaryClaim: intake.summaryClaim,
+        isImplicit: intake.isImplicit,
+        subClaimCount: intake.subClaims.length,
+        hasImageDescription: imageDescription !== undefined,
       },
-      "message_analysis.triage_completed",
+      "message_analysis.intake_completed",
     );
 
-    if (!triage.shouldFactCheck) {
-      return { categories: triage.categories, factCheck: null };
+    if (intake.summaryClaim === null || intake.subClaims.length === 0) {
+      return { categories: intake.categories, factCheck: null };
     }
 
-    const extracted = await this.claimExtractor.extract(params.ai, contentInput);
-    if (!extracted) {
-      return { categories: triage.categories, factCheck: null };
-    }
-
-    const gatherer = new EvidenceGatherer({ fetchFn: params.fetchFn, logger: params.logger });
-    const evidence = await gatherer.gather({
-      queries: extracted.searchQueries,
-      claimDomain: extracted.claimDomain,
-    });
-    const factCheck = await this.factChecker.verify(params.ai, {
-      claim: extracted.claim,
-      evidence,
+    const toolkit = new EvidenceToolkit({ fetchFn: params.fetchFn, logger: params.logger });
+    const outcome = await this.factChecker.verify(params.ai, {
+      summaryClaim: intake.summaryClaim,
+      isImplicit: intake.isImplicit,
+      subClaims: intake.subClaims,
       ...(params.contextLines.length > 0 ? { contextLines: params.contextLines } : {}),
+      toolkit,
     });
 
-    return { categories: triage.categories, factCheck };
+    params.logger.info(
+      {
+        verdict: outcome.result.verdict,
+        researchRounds: outcome.researchRounds,
+        toolCallsUsed: outcome.toolCallsUsed,
+        verifiedSourceCount: outcome.result.sources.length,
+      },
+      "message_analysis.fact_check_completed",
+    );
+
+    return { categories: intake.categories, factCheck: outcome.result };
   }
 
   private async runWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {

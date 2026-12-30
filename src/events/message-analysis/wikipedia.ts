@@ -6,9 +6,19 @@ import type { EvidenceItem } from "./evidence-types";
 
 const WIKIPEDIA_USER_AGENT = "apinasaari-slack-suite/0.1 (Slack bot fact-check helper)";
 const WIKIPEDIA_TIMEOUT_MS = 4000;
-const MAX_ARTICLES = 3;
-const MAX_SEARCH_RESULTS_PER_QUERY = 2;
-const EXTRACT_CHAR_LIMIT = 600;
+const MAX_SEARCH_RESULTS = 5;
+const INTRO_CHAR_LIMIT = 1800;
+const FULL_EXTRACT_CHAR_LIMIT = 12_000;
+const PASSAGE_WINDOW_CHARS = 1800;
+const PASSAGE_LEAD_BEFORE_MATCH = 400;
+
+type WikipediaLanguage = "fi" | "en";
+
+interface WikipediaSearchHit {
+  readonly title: string;
+  readonly snippet: string;
+  readonly language: WikipediaLanguage;
+}
 
 const searchResponseSchema = z.object({
   query: z
@@ -16,8 +26,8 @@ const searchResponseSchema = z.object({
       search: z
         .array(
           z.object({
-            pageid: z.number().int().positive(),
             title: z.string().min(1),
+            snippet: z.string().optional(),
           }),
         )
         .default([]),
@@ -44,120 +54,165 @@ const extractResponseSchema = z.object({
 });
 
 export class WikipediaClient extends BaseEvidenceClient {
-  public async lookup(queries: readonly string[]): Promise<readonly EvidenceItem[]> {
-    const cleanQueries = queries
-      .map((query) => query.trim())
-      .filter((query) => query.length > 0)
-      .slice(0, 2);
-    if (cleanQueries.length === 0) {
+  public async search(
+    query: string,
+    language: WikipediaLanguage = "fi",
+  ): Promise<readonly WikipediaSearchHit[]> {
+    const cleanQuery = query.trim();
+    if (cleanQuery.length === 0) {
       return [];
     }
 
     try {
-      const fiArticles = await this.lookupLanguage("fi", cleanQueries);
-      if (fiArticles.length > 0) {
-        return fiArticles;
-      }
-      return await this.lookupLanguage("en", cleanQueries);
+      const params = new URLSearchParams({
+        action: "query",
+        list: "search",
+        srsearch: cleanQuery,
+        srlimit: String(MAX_SEARCH_RESULTS),
+        srprop: "snippet",
+        format: "json",
+      });
+
+      const data = await fetchJsonWithTimeout({
+        fetchFn: this.fetchFn,
+        url: `https://${language}.wikipedia.org/w/api.php?${params.toString()}`,
+        timeoutMs: WIKIPEDIA_TIMEOUT_MS,
+        userAgent: WIKIPEDIA_USER_AGENT,
+        label: "Wikipedia API",
+      });
+      const parsed = searchResponseSchema.parse(data);
+      const hits = parsed.query?.search ?? [];
+
+      return hits.map((item) => {
+        return {
+          title: item.title,
+          snippet: this.cleanSnippet(item.snippet),
+          language,
+        };
+      });
     } catch (error) {
       this.logger.warn(
-        { errorMessage: formatErrorMessage(error), queries: cleanQueries },
-        "message_analysis.wikipedia_lookup_failed",
+        { errorMessage: formatErrorMessage(error), query: cleanQuery, language },
+        "message_analysis.wikipedia_search_failed",
       );
       return [];
     }
   }
 
-  private async lookupLanguage(
-    language: "fi" | "en",
-    queries: readonly string[],
-  ): Promise<readonly EvidenceItem[]> {
-    const pageIds: number[] = [];
-    const seenIds = new Set<number>();
+  public async readArticle(params: {
+    readonly title: string;
+    readonly language?: WikipediaLanguage;
+    readonly searchTerm?: string;
+  }): Promise<EvidenceItem | null> {
+    const cleanTitle = params.title.trim();
+    if (cleanTitle.length === 0) {
+      return null;
+    }
 
-    for (const query of queries) {
-      if (pageIds.length >= MAX_ARTICLES) {
-        break;
+    const language = params.language ?? "fi";
+    const cleanTerm = params.searchTerm?.trim();
+    const hasSearchTerm = cleanTerm !== undefined && cleanTerm.length > 0;
+
+    try {
+      const queryParams = new URLSearchParams({
+        action: "query",
+        prop: "extracts|info",
+        explaintext: "1",
+        exchars: String(hasSearchTerm ? FULL_EXTRACT_CHAR_LIMIT : INTRO_CHAR_LIMIT),
+        inprop: "url",
+        redirects: "1",
+        titles: cleanTitle,
+        format: "json",
+      });
+      if (!hasSearchTerm) {
+        queryParams.set("exintro", "1");
       }
-      const matchedIds = await this.searchPageIds(language, query);
-      for (const pageId of matchedIds) {
-        if (!seenIds.has(pageId) && pageIds.length < MAX_ARTICLES) {
-          seenIds.add(pageId);
-          pageIds.push(pageId);
+
+      const data = await fetchJsonWithTimeout({
+        fetchFn: this.fetchFn,
+        url: `https://${language}.wikipedia.org/w/api.php?${queryParams.toString()}`,
+        timeoutMs: WIKIPEDIA_TIMEOUT_MS,
+        userAgent: WIKIPEDIA_USER_AGENT,
+        label: "Wikipedia API",
+      });
+      const parsed = extractResponseSchema.parse(data);
+      const pages = parsed.query?.pages;
+      if (!pages) {
+        return null;
+      }
+
+      return this.extractFirstValidPage(pages, language, cleanTerm);
+    } catch (error) {
+      this.logger.warn(
+        { errorMessage: formatErrorMessage(error), title: cleanTitle, language },
+        "message_analysis.wikipedia_read_failed",
+      );
+      return null;
+    }
+  }
+
+  private extractFirstValidPage(
+    pages: Readonly<
+      Record<
+        string,
+        {
+          readonly title?: string | undefined;
+          readonly extract?: string | undefined;
+          readonly fullurl?: string | undefined;
         }
-      }
-    }
-
-    if (pageIds.length === 0) {
-      return [];
-    }
-
-    return this.fetchExtracts(language, pageIds);
-  }
-
-  private async searchPageIds(language: "fi" | "en", query: string): Promise<number[]> {
-    const params = new URLSearchParams({
-      action: "query",
-      list: "search",
-      srsearch: query,
-      srlimit: String(MAX_SEARCH_RESULTS_PER_QUERY),
-      format: "json",
-    });
-
-    const data = await fetchJsonWithTimeout({
-      fetchFn: this.fetchFn,
-      url: `https://${language}.wikipedia.org/w/api.php?${params.toString()}`,
-      timeoutMs: WIKIPEDIA_TIMEOUT_MS,
-      userAgent: WIKIPEDIA_USER_AGENT,
-      label: "Wikipedia API",
-    });
-    const parsed = searchResponseSchema.parse(data);
-    return (parsed.query?.search ?? []).map((item) => item.pageid);
-  }
-
-  private async fetchExtracts(
-    language: "fi" | "en",
-    pageIds: readonly number[],
-  ): Promise<readonly EvidenceItem[]> {
-    const params = new URLSearchParams({
-      action: "query",
-      prop: "extracts|info",
-      exintro: "1",
-      explaintext: "1",
-      exchars: String(EXTRACT_CHAR_LIMIT),
-      inprop: "url",
-      pageids: pageIds.join("|"),
-      format: "json",
-    });
-
-    const data = await fetchJsonWithTimeout({
-      fetchFn: this.fetchFn,
-      url: `https://${language}.wikipedia.org/w/api.php?${params.toString()}`,
-      timeoutMs: WIKIPEDIA_TIMEOUT_MS,
-      userAgent: WIKIPEDIA_USER_AGENT,
-      label: "Wikipedia API",
-    });
-    const parsed = extractResponseSchema.parse(data);
-    const pages = parsed.query?.pages;
-    if (!pages) {
-      return [];
-    }
-
-    const items: EvidenceItem[] = [];
+      >
+    >,
+    language: WikipediaLanguage,
+    searchTerm: string | undefined,
+  ): EvidenceItem | null {
     for (const page of Object.values(pages)) {
-      const snippet = page.extract?.replace(/\s+/g, " ").trim();
-      if (!page.title || !page.fullurl || !snippet || snippet.length === 0) {
+      const normalized = page.extract?.replace(/\s+/g, " ").trim();
+      if (!page.title || !page.fullurl || !normalized || normalized.length === 0) {
         continue;
       }
-      items.push({
+
+      const excerpt = this.selectPassage(normalized, searchTerm);
+      return {
         sourceType: "wikipedia",
         sourceLabel: language === "fi" ? "Wikipedia" : "Wikipedia (EN)",
         title: page.title,
-        snippet,
+        snippet: excerpt,
         url: page.fullurl,
-      });
+      };
     }
 
-    return items;
+    return null;
+  }
+
+  private selectPassage(fullText: string, searchTerm: string | undefined): string {
+    if (!searchTerm || searchTerm.length === 0) {
+      return fullText.slice(0, PASSAGE_WINDOW_CHARS);
+    }
+
+    const matchIndex = fullText.toLowerCase().indexOf(searchTerm.toLowerCase());
+    if (matchIndex === -1) {
+      return fullText.slice(0, PASSAGE_WINDOW_CHARS);
+    }
+
+    const start = Math.max(0, matchIndex - PASSAGE_LEAD_BEFORE_MATCH);
+    const end = Math.min(fullText.length, start + PASSAGE_WINDOW_CHARS);
+    const prefix = start > 0 ? "…" : "";
+    const suffix = end < fullText.length ? "…" : "";
+    return `${prefix}${fullText.slice(start, end).trim()}${suffix}`;
+  }
+
+  private cleanSnippet(raw: string | undefined): string {
+    if (!raw) {
+      return "";
+    }
+    return raw
+      .replace(/<[^>]+>/g, "")
+      .replace(/&quot;/g, '"')
+      .replace(/&#039;/g, "'")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/\s+/g, " ")
+      .trim();
   }
 }
