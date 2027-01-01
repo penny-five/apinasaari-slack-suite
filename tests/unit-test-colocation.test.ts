@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-const srcFiles = Object.keys(import.meta.glob("../src/**/*.ts"));
-const testFiles = Object.keys(import.meta.glob("../tests/**/*.ts"));
+// "?raw" matters: a plain glob makes Fallow count every export as used, which hides dead code.
+const srcFiles = Object.keys(import.meta.glob("../src/**/*.ts", { query: "?raw" }));
+const testFiles = Object.keys(import.meta.glob("../tests/**/*.ts", { query: "?raw" }));
 
 describe("unit test co-location convention", () => {
   it("uses *.spec.ts under src/ and pairs each spec with a companion source file", () => {
